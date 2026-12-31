@@ -8,6 +8,7 @@ import type {
   PosSale,
   Product,
 } from '../types';
+import { INITIAL_CATEGORIES, INITIAL_PRODUCTS } from '../data/catalog';
 
 export const SYSTEM_USERS: Array<{ username: string; password: string; name: string; role: 'super_admin' | 'cashier' }> = [
   { username: 'admin', password: 'admin', name: 'admin', role: 'super_admin' },
@@ -17,6 +18,7 @@ export const SYSTEM_USERS: Array<{ username: string; password: string; name: str
 const STORAGE_KEYS = {
   auth: 'shwapno_auth_user',
   avatars: 'shwapno_user_avatars',
+  seeded: 'shwapno_catalog_seeded_v2',
   products: 'shwapno_products',
   categories: 'shwapno_categories',
   orders: 'shwapno_orders',
@@ -87,12 +89,20 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [avatars, setAvatars] = useState<Record<string, string>>(() =>
     readStorage<Record<string, string>>(STORAGE_KEYS.avatars, {})
   );
-  const [products, setProducts] = useState<Product[]>(() =>
-    readStorage<Product[]>(STORAGE_KEYS.products, [])
-  );
-  const [categories, setCategories] = useState<string[]>(() =>
-    readStorage<string[]>(STORAGE_KEYS.categories, [])
-  );
+  const [products, setProducts] = useState<Product[]>(() => {
+    const seeded = readStorage<boolean>(STORAGE_KEYS.seeded, false);
+    if (!seeded) {
+      writeStorage(STORAGE_KEYS.seeded, true);
+      writeStorage(STORAGE_KEYS.categories, INITIAL_CATEGORIES);
+      writeStorage(STORAGE_KEYS.products, INITIAL_PRODUCTS);
+      return INITIAL_PRODUCTS;
+    }
+    return readStorage<Product[]>(STORAGE_KEYS.products, []);
+  });
+  const [categories, setCategories] = useState<string[]>(() => {
+    const stored = readStorage<string[]>(STORAGE_KEYS.categories, []);
+    return stored.length > 0 ? stored : INITIAL_CATEGORIES;
+  });
   const [orders, setOrders] = useState<OnlineOrder[]>(() =>
     readStorage<OnlineOrder[]>(STORAGE_KEYS.orders, [])
   );

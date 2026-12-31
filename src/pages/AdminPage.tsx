@@ -61,6 +61,7 @@ export function AdminPage() {
   const [productModalOpen, setProductModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [formName, setFormName] = useState('');
+  const [formBrand, setFormBrand] = useState('');
   const [formCategory, setFormCategory] = useState('');
   const [formPrice, setFormPrice] = useState('');
   const [formUnit, setFormUnit] = useState('পিস');
@@ -99,6 +100,7 @@ export function AdminPage() {
     return products.filter(
       (p) =>
         p.name.toLowerCase().includes(q) ||
+        (p.brand ?? '').toLowerCase().includes(q) ||
         p.category.toLowerCase().includes(q) ||
         p.code.toLowerCase().includes(q)
     );
@@ -114,6 +116,7 @@ export function AdminPage() {
   const openAddProduct = () => {
     setEditingProduct(null);
     setFormName('');
+    setFormBrand('');
     setFormCategory(categories[0] ?? '');
     setFormPrice('');
     setFormUnit('পিস');
@@ -127,6 +130,7 @@ export function AdminPage() {
   const openEditProduct = (product: Product) => {
     setEditingProduct(product);
     setFormName(product.name);
+    setFormBrand(product.brand ?? '');
     setFormCategory(product.category);
     setFormPrice(String(product.price));
     setFormUnit(product.unit);
@@ -168,6 +172,7 @@ export function AdminPage() {
     }
     const payload = {
       name: formName.trim(),
+      brand: formBrand.trim() || undefined,
       category: formCategory.trim(),
       price,
       unit: formUnit.trim() || 'পিস',
@@ -731,17 +736,30 @@ export function AdminPage() {
               onSubmit={handleProductSubmit}
               className="p-5 space-y-4 overflow-y-auto"
             >
-              <div>
-                <label className="block text-sm font-medium text-neutral-700 mb-1">
-                  পণ্যের নাম
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={formName}
-                  onChange={(e) => setFormName(e.target.value)}
-                  className="w-full px-3.5 py-2.5 text-sm rounded-lg border border-neutral-300 focus:outline-none focus:border-[#DC0015]"
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-medium text-neutral-700 mb-1">
+                    পণ্যের নাম
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={formName}
+                    onChange={(e) => setFormName(e.target.value)}
+                    className="w-full px-3.5 py-2.5 text-sm rounded-lg border border-neutral-300 focus:outline-none focus:border-[#DC0015]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-neutral-700 mb-1">
+                    কোম্পানি / ব্র্যান্ড
+                  </label>
+                  <input
+                    type="text"
+                    value={formBrand}
+                    onChange={(e) => setFormBrand(e.target.value)}
+                    className="w-full px-3.5 py-2.5 text-sm rounded-lg border border-neutral-300 focus:outline-none focus:border-[#DC0015]"
+                  />
+                </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
