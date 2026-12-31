@@ -294,60 +294,75 @@ export function PosPage() {
     </div>
   );
 
+  const tabSwitcher = (fullWidth = false) => (
+    <div
+      className={`flex items-center gap-1 p-1 bg-neutral-100 rounded-lg ${
+        fullWidth ? 'w-full' : ''
+      }`}
+    >
+      <button
+        type="button"
+        onClick={() => setTab('billing')}
+        className={`${fullWidth ? 'flex-1' : ''} px-3 py-1.5 text-xs sm:text-sm rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+          tab === 'billing'
+            ? 'bg-white text-neutral-900 font-medium shadow-sm'
+            : 'text-neutral-600 hover:text-neutral-900'
+        }`}
+      >
+        বিলিং
+      </button>
+      <button
+        type="button"
+        onClick={() => setTab('history')}
+        className={`${fullWidth ? 'flex-1' : ''} px-3 py-1.5 text-xs sm:text-sm rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+          tab === 'history'
+            ? 'bg-white text-neutral-900 font-medium shadow-sm'
+            : 'text-neutral-600 hover:text-neutral-900'
+        }`}
+      >
+        বিক্রয় তালিকা
+      </button>
+    </div>
+  );
+
   return (
-    <div className="min-h-screen flex flex-col bg-neutral-50 text-neutral-900">
+    <div className="min-h-screen flex flex-col bg-neutral-50 text-neutral-900 overflow-x-hidden">
       {/* Header */}
-      <header className="sticky top-0 z-30 h-16 bg-white border-b border-neutral-200 px-4 sm:px-6 flex items-center justify-between gap-4">
-        <div className="flex items-center gap-2.5 min-w-0 shrink-0">
-          <BrandLogo size="sm" />
-          <span className="font-bold text-base text-neutral-900 whitespace-nowrap">
-            পিওএস
-          </span>
-        </div>
+      <header className="sticky top-0 z-30 bg-white border-b border-neutral-200">
+        <div className="h-14 sm:h-16 px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-4 max-w-full">
+          <div className="flex items-center gap-2 min-w-0 shrink-0">
+            <BrandLogo size="sm" />
+            <span className="font-bold text-sm sm:text-base text-neutral-900 whitespace-nowrap">
+              পিওএস
+            </span>
+          </div>
 
-        <div className="flex items-center gap-1 p-1 bg-neutral-100 rounded-lg">
-          <button
-            type="button"
-            onClick={() => setTab('billing')}
-            className={`px-3 py-1.5 text-xs sm:text-sm rounded-md transition-colors whitespace-nowrap cursor-pointer ${
-              tab === 'billing'
-                ? 'bg-white text-neutral-900 font-medium shadow-sm'
-                : 'text-neutral-600 hover:text-neutral-900'
-            }`}
-          >
-            বিলিং
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab('history')}
-            className={`px-3 py-1.5 text-xs sm:text-sm rounded-md transition-colors whitespace-nowrap cursor-pointer ${
-              tab === 'history'
-                ? 'bg-white text-neutral-900 font-medium shadow-sm'
-                : 'text-neutral-600 hover:text-neutral-900'
-            }`}
-          >
-            বিক্রয় তালিকা
-          </button>
-        </div>
+          <div className="hidden sm:flex items-center">{tabSwitcher(false)}</div>
 
-        <div className="flex items-center gap-2 shrink-0">
-          {user.role === 'super_admin' && (
+          <div className="flex items-center gap-1 sm:gap-2 min-w-0 shrink-0">
+            {user.role === 'super_admin' && (
+              <Link
+                to="/admin"
+                aria-label="অ্যাডমিন"
+                className="p-2 text-neutral-600 hover:text-neutral-900 hover:bg-neutral-100 rounded-lg shrink-0"
+              >
+                <LayoutDashboard className="w-4 h-4" />
+              </Link>
+            )}
             <Link
-              to="/admin"
-              aria-label="অ্যাডমিন"
-              className="p-2 text-neutral-600 hover:text-neutral-900 hover:bg-neutral-100 rounded-lg"
+              to="/"
+              aria-label="শপ"
+              className="p-2 text-neutral-600 hover:text-neutral-900 hover:bg-neutral-100 rounded-lg shrink-0"
             >
-              <LayoutDashboard className="w-4 h-4" />
+              <Store className="w-4 h-4" />
             </Link>
-          )}
-          <Link
-            to="/"
-            aria-label="শপ"
-            className="p-2 text-neutral-600 hover:text-neutral-900 hover:bg-neutral-100 rounded-lg"
-          >
-            <Store className="w-4 h-4" />
-          </Link>
-          <UserProfileChip user={user} />
+            <UserProfileChip user={user} />
+          </div>
+        </div>
+
+        {/* Mobile tab bar */}
+        <div className="sm:hidden px-3 pb-2.5 pt-1 border-t border-neutral-100">
+          {tabSwitcher(true)}
         </div>
       </header>
 

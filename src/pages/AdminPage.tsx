@@ -304,28 +304,29 @@ export function AdminPage() {
 
       {/* Main Content */}
       <div className="flex-1 min-w-0 flex flex-col">
-        <header className="sticky top-0 z-20 h-16 bg-white border-b border-neutral-200 px-4 sm:px-6 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
+        <header className="sticky top-0 z-20 h-14 sm:h-16 bg-white border-b border-neutral-200 px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-4">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setSidebarOpen(true)}
               aria-label="মেনু"
-              className="lg:hidden p-2 -ml-2 text-neutral-700 hover:bg-neutral-100 rounded-lg cursor-pointer"
+              className="lg:hidden p-2 -ml-1 text-neutral-700 hover:bg-neutral-100 rounded-lg cursor-pointer shrink-0"
             >
               <Menu className="w-5 h-5" />
             </button>
-            <h1 className="text-lg font-bold text-neutral-900 truncate">{activeLabel}</h1>
+            <h1 className="text-base sm:text-lg font-bold text-neutral-900 truncate">{activeLabel}</h1>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
             {tab === 'products' && (
               <button
                 type="button"
                 onClick={openAddProduct}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#DC0015] hover:bg-[#B80012] text-white text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                aria-label="নতুন পণ্য"
+                className="inline-flex items-center gap-1.5 p-2 sm:px-4 sm:py-2 rounded-lg bg-[#DC0015] hover:bg-[#B80012] text-white text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
-                <span>নতুন পণ্য</span>
+                <span className="hidden sm:inline">নতুন পণ্য</span>
               </button>
             )}
             <UserProfileChip user={user} />
