@@ -1,0 +1,50 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "SolaimanLipi", system-ui, -apple-system, sans-serif;
+  --color-brand: #dc0015;
+  --color-brand-hover: #b80012;
+  --color-brand-soft: #fef2f2;
+}
+
+@layer base {
+  html,
+  body {
+    font-family: "SolaimanLipi", system-ui, -apple-system, sans-serif;
+    background-color: #ffffff;
+    color: #111827;
+  }
+
+  button,
+  input,
+  select,
+  textarea {
+    font-family: inherit;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  #print-receipt-area,
+  #print-receipt-area * {
+    visibility: visible;
+  }
+  #print-receipt-area {
+    position: fixed;
+    left: 0;
+    top: 0;
+    width: 100%;
+    max-width: 80mm;
+    margin: 0 auto;
+    padding: 12px;
+    background: #ffffff;
+    box-shadow: none !important;
+    border: none !important;
+  }
+}

@@ -1,0 +1,64 @@
+export type UserRole = 'super_admin' | 'cashier';
+
+export interface AuthUser {
+  username: string;
+  name: string;
+  role: UserRole;
+}
+
+export interface Product {
+  id: string;
+  name: string;
+  category: string;
+  price: number;
+  unit: string;
+  stock: number;
+  code: string;
+  image?: string;
+  createdAt: string;
+}
+
+export interface OrderItem {
+  productId: string;
+  name: string;
+  unit: string;
+  price: number;
+  quantity: number;
+  total: number;
+}
+
+export type OrderStatus = 'pending' | 'ready' | 'completed' | 'cancelled';
+
+export interface OnlineOrder {
+  id: string;
+  orderNo: string;
+  customerName: string;
+  customerPhone: string;
+  customerAddress: string;
+  items: OrderItem[];
+  subtotal: number;
+  total: number;
+  status: OrderStatus;
+  createdAt: string;
+}
+
+export type PaymentMethod = 'cash' | 'bkash' | 'nagad' | 'card';
+
+export interface PosSale {
+  id: string;
+  invoiceNo: string;
+  cashierUsername: string;
+  items: OrderItem[];
+  subtotal: number;
+  discount: number;
+  total: number;
+  paid: number;
+  change: number;
+  paymentMethod: PaymentMethod;
+  createdAt: string;
+}
+
+export interface CartItem {
+  product: Product;
+  quantity: number;
+}

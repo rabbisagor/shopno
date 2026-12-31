@@ -1,0 +1,6 @@
+{
+  "name": "স্বপ্ন সুপার শপ",
+  "description": "স্বপ্ন সুপার শপ",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
