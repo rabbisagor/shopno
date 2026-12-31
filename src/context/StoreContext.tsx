@@ -16,6 +16,7 @@ export const SYSTEM_USERS: Array<{ username: string; password: string; name: str
 
 const STORAGE_KEYS = {
   auth: 'shwapno_auth_user',
+  avatars: 'shwapno_user_avatars',
   products: 'shwapno_products',
   categories: 'shwapno_categories',
   orders: 'shwapno_orders',
@@ -48,6 +49,7 @@ interface StoreContextValue {
   user: AuthUser | null;
   login: (username: string, password: string) => AuthUser | null;
   logout: () => void;
+  updateUserProfile: (input: { name?: string; avatar?: string }) => void;
 
   products: Product[];
   addProduct: (input: Omit<Product, 'id' | 'createdAt'>) => void;
@@ -82,6 +84,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(() =>
     readStorage<AuthUser | null>(STORAGE_KEYS.auth, null)
   );
+  const [avatars, setAvatars] = useState<Record<string, string>>(() =>
+    readStorage<Record<string, string>>(STORAGE_KEYS.avatars, {})
+  );
   const [products, setProducts] = useState<Product[]>(() =>
     readStorage<Product[]>(STORAGE_KEYS.products, [])
   );
@@ -98,6 +103,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     writeStorage(STORAGE_KEYS.auth, user);
   }, [user]);
+
+  useEffect(() => {
+    writeStorage(STORAGE_KEYS.avatars, avatars);
+  }, [avatars]);
 
   useEffect(() => {
     writeStorage(STORAGE_KEYS.products, products);
@@ -128,30 +137,62 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         setSales(readStorage<PosSale[]>(STORAGE_KEYS.sales, []));
       } else if (e.key === STORAGE_KEYS.auth) {
         setUser(readStorage<AuthUser | null>(STORAGE_KEYS.auth, null));
+      } else if (e.key === STORAGE_KEYS.avatars) {
+        setAvatars(readStorage<Record<string, string>>(STORAGE_KEYS.avatars, {}));
       }
     };
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
   }, []);
 
-  const login = useCallback((username: string, password: string): AuthUser | null => {
-    const trimmedUser = username.trim();
-    const matched = SYSTEM_USERS.find(
-      (u) => u.username === trimmedUser && u.password === password
-    );
-    if (!matched) return null;
-    const authUser: AuthUser = {
-      username: matched.username,
-      name: matched.name,
-      role: matched.role,
-    };
-    setUser(authUser);
-    return authUser;
-  }, []);
+  const login = useCallback(
+    (username: string, password: string): AuthUser | null => {
+      const trimmedUser = username.trim();
+      const matched = SYSTEM_USERS.find(
+        (u) => u.username === trimmedUser && u.password === password
+      );
+      if (!matched) return null;
+      const authUser: AuthUser = {
+        username: matched.username,
+        name: matched.name,
+        role: matched.role,
+        avatar: avatars[matched.username],
+      };
+      setUser(authUser);
+      return authUser;
+    },
+    [avatars]
+  );
 
   const logout = useCallback(() => {
     setUser(null);
   }, []);
+
+  const updateUserProfile = useCallback(
+    (input: { name?: string; avatar?: string }) => {
+      setUser((prev) => {
+        if (!prev) return prev;
+        const next: AuthUser = {
+          ...prev,
+          ...(input.name !== undefined ? { name: input.name.trim() || prev.username } : {}),
+          ...(input.avatar !== undefined ? { avatar: input.avatar || undefined } : {}),
+        };
+        if (input.avatar !== undefined) {
+          setAvatars((prevAvatars) => {
+            const copy = { ...prevAvatars };
+            if (input.avatar) {
+              copy[prev.username] = input.avatar;
+            } else {
+              delete copy[prev.username];
+            }
+            return copy;
+          });
+        }
+        return next;
+      });
+    },
+    []
+  );
 
   const addCategory = useCallback(
     (rawName: string): boolean => {
@@ -280,6 +321,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         user,
         login,
         logout,
+        updateUserProfile,
         products,
         addProduct,
         updateProduct,

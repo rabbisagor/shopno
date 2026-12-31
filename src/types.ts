@@ -1,9 +1,10 @@
-export type UserRole = 'super_admin' | 'cashier';
+export type UserRole = 'super_admin' | 'cashier' | 'customer';
 
 export interface AuthUser {
   username: string;
   name: string;
   role: UserRole;
+  avatar?: string;
 }
 
 export interface Product {

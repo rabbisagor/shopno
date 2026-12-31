@@ -13,8 +13,11 @@ export function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
 
+  const getRedirectPath = (role: string) =>
+    role === 'super_admin' ? '/admin' : role === 'cashier' ? '/pos' : '/';
+
   if (user) {
-    return <Navigate to={user.role === 'super_admin' ? '/admin' : '/pos'} replace />;
+    return <Navigate to={getRedirectPath(user.role)} replace />;
   }
 
   const handleSubmit = (e: FormEvent) => {
@@ -25,7 +28,7 @@ export function LoginPage() {
       setError('ইউজারনেম বা পাসওয়ার্ড ভুল');
       return;
     }
-    navigate(loggedIn.role === 'super_admin' ? '/admin' : '/pos', { replace: true });
+    navigate(getRedirectPath(loggedIn.role), { replace: true });
   };
 
   return (

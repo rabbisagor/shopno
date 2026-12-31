@@ -59,7 +59,16 @@ export function getPaymentMethodLabel(method: string): string {
 }
 
 export function getRoleLabel(role: string): string {
-  return role === 'super_admin' ? 'সুপার অ্যাডমিন' : 'ক্যাশিয়ার';
+  switch (role) {
+    case 'super_admin':
+      return 'সুপার অ্যাডমিন';
+    case 'cashier':
+      return 'ক্যাশিয়ার';
+    case 'customer':
+      return 'কাস্টমার';
+    default:
+      return role;
+  }
 }
 
 export function compressImageFile(file: File, maxDim = 600, quality = 0.78): Promise<string> {

@@ -1,8 +1,7 @@
 import { useMemo, useState } from 'react';
-import { Link, Navigate, useNavigate } from 'react-router-dom';
+import { Link, Navigate } from 'react-router-dom';
 import {
   LayoutDashboard,
-  LogOut,
   Minus,
   Plus,
   Receipt,
@@ -18,18 +17,17 @@ import {
   formatBnDateTime,
   formatTaka,
   getPaymentMethodLabel,
-  getRoleLabel,
   toBnNumber,
 } from '../utils/bn';
 import { BrandLogo } from '../components/BrandLogo';
 import { ProductThumb } from '../components/ProductThumb';
 import { ReceiptModal } from '../components/ReceiptModal';
+import { UserProfileChip } from '../components/UserProfileChip';
 
 type PosTab = 'billing' | 'history';
 
 export function PosPage() {
-  const { user, logout, products, categories, sales, createPosSale } = useStore();
-  const navigate = useNavigate();
+  const { user, products, categories, sales, createPosSale } = useStore();
 
   const [tab, setTab] = useState<PosTab>('billing');
   const [search, setSearch] = useState('');
@@ -138,11 +136,6 @@ export function PosPage() {
     setPaymentMethod('cash');
     setMobileBillOpen(false);
     setReceiptSale(sale);
-  };
-
-  const handleLogout = () => {
-    logout();
-    navigate('/login', { replace: true });
   };
 
   const billPanelContent = (
@@ -338,9 +331,6 @@ export function PosPage() {
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          <span className="hidden md:inline text-xs text-neutral-500 whitespace-nowrap">
-            {user.username} · {getRoleLabel(user.role)}
-          </span>
           {user.role === 'super_admin' && (
             <Link
               to="/admin"
@@ -357,14 +347,7 @@ export function PosPage() {
           >
             <Store className="w-4 h-4" />
           </Link>
-          <button
-            type="button"
-            onClick={handleLogout}
-            aria-label="লগআউট"
-            className="p-2 text-neutral-600 hover:text-[#DC0015] hover:bg-red-50 rounded-lg cursor-pointer"
-          >
-            <LogOut className="w-4 h-4" />
-          </button>
+          <UserProfileChip user={user} />
         </div>
       </header>
 

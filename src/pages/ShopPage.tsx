@@ -16,9 +16,11 @@ import { formatTaka, toBnNumber } from '../utils/bn';
 import { BrandLogo } from '../components/BrandLogo';
 import { ProductThumb } from '../components/ProductThumb';
 import { ReceiptModal } from '../components/ReceiptModal';
+import { UserProfileChip } from '../components/UserProfileChip';
 
 export function ShopPage() {
   const { products, categories, user, createOnlineOrder } = useStore();
+  const isStaff = user?.role === 'super_admin' || user?.role === 'cashier';
 
   const [search, setSearch] = useState('');
   const [activeCategory, setActiveCategory] = useState<string>('সব');
@@ -123,13 +125,6 @@ export function ShopPage() {
     setConfirmedOrder(order);
   };
 
-  const panelLink =
-    user?.role === 'super_admin'
-      ? { to: '/admin', label: 'অ্যাডমিন' }
-      : user?.role === 'cashier'
-        ? { to: '/pos', label: 'পিওএস' }
-        : { to: '/login', label: 'লগইন' };
-
   return (
     <div className="min-h-screen flex flex-col bg-white text-neutral-900">
       {/* Header */}
@@ -157,32 +152,33 @@ export function ShopPage() {
             >
               সব পণ্য
             </button>
-            <Link
-              to={panelLink.to}
-              className="hover:text-neutral-900 transition-colors whitespace-nowrap shrink-0"
-            >
-              {panelLink.label}
-            </Link>
           </nav>
 
           <div className="flex items-center gap-2.5 shrink-0">
-            <Link
-              to={panelLink.to}
-              className="md:hidden px-3 py-2 text-sm font-medium text-neutral-700 hover:text-neutral-900 whitespace-nowrap shrink-0"
-            >
-              {panelLink.label}
-            </Link>
-            <button
-              type="button"
-              onClick={() => setCartOpen(true)}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#DC0015] hover:bg-[#B80012] text-white text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <ShoppingBag className="w-4 h-4" />
-              <span>কার্ট</span>
-              {cartCount > 0 && (
-                <span className="tabular-nums font-semibold">({toBnNumber(cartCount)})</span>
-              )}
-            </button>
+            {!user && (
+              <Link
+                to="/login"
+                className="px-3.5 py-2 rounded-lg border border-neutral-300 bg-white hover:bg-neutral-50 text-sm font-medium text-neutral-800 transition-colors whitespace-nowrap shrink-0"
+              >
+                লগইন
+              </Link>
+            )}
+
+            {!isStaff && (
+              <button
+                type="button"
+                onClick={() => setCartOpen(true)}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#DC0015] hover:bg-[#B80012] text-white text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <ShoppingBag className="w-4 h-4" />
+                <span>কার্ট</span>
+                {cartCount > 0 && (
+                  <span className="tabular-nums font-semibold">({toBnNumber(cartCount)})</span>
+                )}
+              </button>
+            )}
+
+            {user && <UserProfileChip user={user} />}
           </div>
         </div>
       </header>
@@ -239,13 +235,7 @@ export function ShopPage() {
             <div className="w-16 h-16 rounded-2xl bg-neutral-100 text-neutral-400 flex items-center justify-center mb-4">
               <PackageOpen className="w-8 h-8 stroke-[1.5]" />
             </div>
-            <h1 className="text-xl font-semibold text-neutral-900 mb-5">কোনো পণ্য নেই</h1>
-            <Link
-              to={panelLink.to}
-              className="px-5 py-2.5 rounded-lg bg-[#DC0015] hover:bg-[#B80012] text-white text-sm font-medium transition-colors whitespace-nowrap"
-            >
-              {user?.role === 'super_admin' ? 'পণ্য যোগ করুন' : 'লগইন'}
-            </Link>
+            <h1 className="text-xl font-semibold text-neutral-900">কোনো পণ্য নেই</h1>
           </div>
         ) : filteredProducts.length === 0 ? (
           <div className="min-h-[45vh] flex flex-col items-center justify-center text-center px-4">
@@ -299,39 +289,40 @@ export function ShopPage() {
                         )}
                       </div>
 
-                      {inCartQty > 0 ? (
-                        <div className="inline-flex items-center rounded-lg border border-neutral-200 bg-neutral-50">
+                      {!isStaff &&
+                        (inCartQty > 0 ? (
+                          <div className="inline-flex items-center rounded-lg border border-neutral-200 bg-neutral-50">
+                            <button
+                              type="button"
+                              onClick={() => updateCartQty(product.id, -1)}
+                              aria-label="কমান"
+                              className="p-2 text-neutral-700 hover:text-neutral-900 cursor-pointer"
+                            >
+                              <Minus className="w-3.5 h-3.5" />
+                            </button>
+                            <span className="px-2 text-sm font-semibold tabular-nums text-neutral-900">
+                              {toBnNumber(inCartQty)}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => updateCartQty(product.id, 1)}
+                              disabled={inCartQty >= product.stock}
+                              aria-label="বাড়ান"
+                              className="p-2 text-neutral-700 hover:text-neutral-900 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+                            >
+                              <Plus className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ) : (
                           <button
                             type="button"
-                            onClick={() => updateCartQty(product.id, -1)}
-                            aria-label="কমান"
-                            className="p-2 text-neutral-700 hover:text-neutral-900 cursor-pointer"
+                            onClick={() => addToCart(product)}
+                            disabled={outOfStock}
+                            className="px-3.5 py-2 rounded-lg bg-[#DC0015] hover:bg-[#B80012] disabled:bg-neutral-200 disabled:text-neutral-500 text-white text-xs sm:text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed"
                           >
-                            <Minus className="w-3.5 h-3.5" />
+                            যোগ করুন
                           </button>
-                          <span className="px-2 text-sm font-semibold tabular-nums text-neutral-900">
-                            {toBnNumber(inCartQty)}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => updateCartQty(product.id, 1)}
-                            disabled={inCartQty >= product.stock}
-                            aria-label="বাড়ান"
-                            className="p-2 text-neutral-700 hover:text-neutral-900 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
-                          >
-                            <Plus className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => addToCart(product)}
-                          disabled={outOfStock}
-                          className="px-3.5 py-2 rounded-lg bg-[#DC0015] hover:bg-[#B80012] disabled:bg-neutral-200 disabled:text-neutral-500 text-white text-xs sm:text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed"
-                        >
-                          যোগ করুন
-                        </button>
-                      )}
+                        ))}
                     </div>
                   </div>
                 </article>
@@ -343,16 +334,13 @@ export function ShopPage() {
 
       {/* Footer */}
       <footer className="border-t border-neutral-200 py-5 px-4 sm:px-6">
-        <div className="max-w-7xl mx-auto flex items-center justify-between gap-4 text-xs text-neutral-500">
+        <div className="max-w-7xl mx-auto flex items-center justify-center text-xs text-neutral-500">
           <span>© {toBnNumber(new Date().getFullYear())} স্বপ্ন সুপার শপ</span>
-          <Link to="/login" className="hover:text-neutral-900 transition-colors">
-            লগইন
-          </Link>
         </div>
       </footer>
 
       {/* Slide-over Cart Drawer */}
-      {cartOpen && (
+      {!isStaff && cartOpen && (
         <div className="fixed inset-0 z-40 flex justify-end">
           <button
             type="button"

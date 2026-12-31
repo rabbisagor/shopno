@@ -31,6 +31,7 @@ import {
 import { BrandLogo } from '../components/BrandLogo';
 import { ProductThumb } from '../components/ProductThumb';
 import { ReceiptModal } from '../components/ReceiptModal';
+import { UserProfileChip } from '../components/UserProfileChip';
 
 type AdminTab = 'overview' | 'products' | 'categories' | 'orders' | 'sales' | 'users';
 
@@ -316,16 +317,19 @@ export function AdminPage() {
             <h1 className="text-lg font-bold text-neutral-900 truncate">{activeLabel}</h1>
           </div>
 
-          {tab === 'products' && (
-            <button
-              type="button"
-              onClick={openAddProduct}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#DC0015] hover:bg-[#B80012] text-white text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              <span>নতুন পণ্য</span>
-            </button>
-          )}
+          <div className="flex items-center gap-3 shrink-0">
+            {tab === 'products' && (
+              <button
+                type="button"
+                onClick={openAddProduct}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#DC0015] hover:bg-[#B80012] text-white text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                <span>নতুন পণ্য</span>
+              </button>
+            )}
+            <UserProfileChip user={user} />
+          </div>
         </header>
 
         <main className="flex-1 p-4 sm:p-6 max-w-6xl w-full mx-auto">
