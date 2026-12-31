@@ -17,6 +17,9 @@ import {
   Menu,
   Upload,
   RotateCcw,
+  Eye,
+  EyeOff,
+  User,
 } from 'lucide-react';
 import { POINTS_PER_TAKA_REDEEM, useStore } from '../context/StoreContext';
 import type { OnlineOrder, OrderStatus, PosSale, Product } from '../types';
@@ -39,6 +42,40 @@ const VALID_ADMIN_TABS: AdminTab[] = ['overview', 'products', 'categories', 'ord
 
 const UNIT_OPTIONS = ['পিস', 'কেজি', 'গ্রাম', 'লিটার', 'প্যাকেট', 'ডজন', 'বোতল'];
 
+function UserAvatar({
+  src,
+  alt,
+  sizeClass = 'w-10 h-10',
+  iconClass = 'w-5 h-5',
+}: {
+  src?: string;
+  alt: string;
+  sizeClass?: string;
+  iconClass?: string;
+}) {
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+
+  if (!src || failedSrc === src) {
+    return (
+      <div
+        className={`${sizeClass} rounded-full bg-neutral-100 border border-neutral-200 flex items-center justify-center text-neutral-400 shrink-0`}
+      >
+        <User className={iconClass} />
+      </div>
+    );
+  }
+
+  return (
+    <img
+      src={src}
+      alt={alt}
+      referrerPolicy="no-referrer"
+      onError={() => setFailedSrc(src)}
+      className={`${sizeClass} rounded-full object-cover border border-neutral-200 shrink-0 bg-neutral-100`}
+    />
+  );
+}
+
 export function AdminPage() {
   const {
     user,
@@ -55,6 +92,7 @@ export function AdminPage() {
     sales,
     refundPosSale,
     members,
+    avatars,
     addMember,
   } = useStore();
   const navigate = useNavigate();
@@ -100,7 +138,38 @@ export function AdminPage() {
   const [memberName, setMemberName] = useState('');
   const [memberUsername, setMemberUsername] = useState('');
   const [memberPassword, setMemberPassword] = useState('');
+  const [memberPhone, setMemberPhone] = useState('');
   const [memberError, setMemberError] = useState('');
+
+  // Super admin user viewer state
+  const [visiblePasswords, setVisiblePasswords] = useState<Record<string, boolean>>({});
+  const [previewUserUsername, setPreviewUserUsername] = useState<string | null>(null);
+
+  const allPasswordsVisible =
+    members.length > 0 && members.every((m) => Boolean(visiblePasswords[m.username]));
+
+  const isPasswordVisible = (username: string) => Boolean(visiblePasswords[username]);
+
+  const togglePasswordVisibility = (username: string) => {
+    setVisiblePasswords((prev) => ({
+      ...prev,
+      [username]: !prev[username],
+    }));
+  };
+
+  const toggleAllPasswords = () => {
+    if (allPasswordsVisible) {
+      setVisiblePasswords({});
+    } else {
+      const next: Record<string, boolean> = {};
+      for (const m of members) next[m.username] = true;
+      setVisiblePasswords(next);
+    }
+  };
+
+  const previewUser = previewUserUsername
+    ? members.find((m) => m.username === previewUserUsername) ?? null
+    : null;
 
   const totalSalesAmount = useMemo(() => {
     const posTotal = sales
@@ -746,7 +815,7 @@ export function AdminPage() {
 
           {/* Users & Members */}
           {tab === 'users' && (
-            <div className="space-y-5 max-w-3xl">
+            <div className="space-y-5 max-w-5xl">
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
@@ -755,6 +824,7 @@ export function AdminPage() {
                     name: memberName,
                     username: memberUsername,
                     password: memberPassword,
+                    phone: memberPhone,
                   });
                   if (!res.ok) {
                     setMemberError(res.error ?? 'ত্রুটি হয়েছে');
@@ -763,11 +833,12 @@ export function AdminPage() {
                   setMemberName('');
                   setMemberUsername('');
                   setMemberPassword('');
+                  setMemberPhone('');
                 }}
                 className="bg-white border border-neutral-200 rounded-xl p-4 space-y-3"
               >
                 <div className="text-sm font-semibold text-neutral-900">নতুন মেম্বার</div>
-                <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
                   <input
                     type="text"
                     required
@@ -792,6 +863,13 @@ export function AdminPage() {
                     placeholder="পাসওয়ার্ড"
                     className="px-3 py-2 text-sm rounded-lg border border-neutral-300 focus:outline-none focus:border-[#DC0015]"
                   />
+                  <input
+                    type="tel"
+                    value={memberPhone}
+                    onChange={(e) => setMemberPhone(e.target.value)}
+                    placeholder="মোবাইল (ঐচ্ছিক)"
+                    className="px-3 py-2 text-sm rounded-lg border border-neutral-300 focus:outline-none focus:border-[#DC0015]"
+                  />
                   <button
                     type="submit"
                     className="px-4 py-2 rounded-lg bg-[#DC0015] hover:bg-[#B80012] text-white text-sm font-medium cursor-pointer whitespace-nowrap"
@@ -802,45 +880,182 @@ export function AdminPage() {
                 {memberError && <p className="text-xs text-[#DC0015]">{memberError}</p>}
               </form>
 
-              <div className="bg-white border border-neutral-200 rounded-xl overflow-hidden">
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-sm font-semibold text-neutral-900 tabular-nums">
+                  মোট ব্যবহারকারী: {toBnNumber(members.length)} জন
+                </div>
+                <button
+                  type="button"
+                  onClick={toggleAllPasswords}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-neutral-300 bg-white hover:bg-neutral-50 text-xs font-medium text-neutral-700 cursor-pointer"
+                >
+                  {allPasswordsVisible ? (
+                    <>
+                      <EyeOff className="w-3.5 h-3.5" />
+                      <span>পাসওয়ার্ড লুকান</span>
+                    </>
+                  ) : (
+                    <>
+                      <Eye className="w-3.5 h-3.5" />
+                      <span>সব পাসওয়ার্ড দেখুন</span>
+                    </>
+                  )}
+                </button>
+              </div>
+
+              {/* Mobile card list */}
+              <div className="md:hidden space-y-3">
+                {members.map((u) => {
+                  const avatarSrc = avatars[u.username];
+                  const shown = isPasswordVisible(u.username);
+                  return (
+                    <div
+                      key={u.username}
+                      className="bg-white border border-neutral-200 rounded-xl p-4 space-y-3"
+                    >
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <button
+                            type="button"
+                            onClick={() => setPreviewUserUsername(u.username)}
+                            aria-label={`${u.name}-এর বিস্তারিত`}
+                            className="shrink-0 rounded-full cursor-pointer"
+                          >
+                            <UserAvatar src={avatarSrc} alt={u.name} sizeClass="w-12 h-12" iconClass="w-6 h-6" />
+                          </button>
+                          <div className="min-w-0">
+                            <div className="font-semibold text-neutral-900 truncate">{u.name}</div>
+                            <div className="text-xs text-neutral-500">{getRoleLabel(u.role)}</div>
+                            {u.phone && (
+                              <div className="text-xs text-neutral-500 tabular-nums">{u.phone}</div>
+                            )}
+                          </div>
+                        </div>
+                        {u.role === 'customer' && (
+                          <div className="text-right tabular-nums shrink-0">
+                            <div className="text-sm font-semibold text-neutral-900">
+                              {toBnNumber(u.points)} পয়েন্ট
+                            </div>
+                            <div className="text-xs text-neutral-500">
+                              {formatTaka(u.points / POINTS_PER_TAKA_REDEEM)}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2 pt-2.5 border-t border-neutral-100 text-xs">
+                        <div>
+                          <div className="text-neutral-500">ইউজারনেম</div>
+                          <div className="font-medium text-neutral-900 mt-0.5 break-all">
+                            {u.username}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-neutral-500">পাসওয়ার্ড</div>
+                          <div className="flex items-center gap-1.5 mt-0.5">
+                            <span className="font-medium text-neutral-900 font-mono break-all">
+                              {shown ? u.password : '••••••'}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => togglePasswordVisibility(u.username)}
+                              aria-label={shown ? 'পাসওয়ার্ড লুকান' : 'পাসওয়ার্ড দেখুন'}
+                              className="p-1 text-neutral-500 hover:text-neutral-900 cursor-pointer shrink-0"
+                            >
+                              {shown ? (
+                                <EyeOff className="w-3.5 h-3.5" />
+                              ) : (
+                                <Eye className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Desktop table */}
+              <div className="hidden md:block bg-white border border-neutral-200 rounded-xl overflow-hidden">
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm">
                     <thead className="bg-neutral-50 border-b border-neutral-200 text-neutral-600">
                       <tr>
+                        <th className="text-left font-medium px-4 py-3">ছবি</th>
                         <th className="text-left font-medium px-4 py-3">নাম</th>
                         <th className="text-left font-medium px-4 py-3">ইউজারনেম</th>
+                        <th className="text-left font-medium px-4 py-3">পাসওয়ার্ড</th>
                         <th className="text-left font-medium px-4 py-3">ভূমিকা</th>
                         <th className="text-right font-medium px-4 py-3">পয়েন্ট</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-neutral-100">
-                      {members.map((u) => (
-                        <tr key={u.username}>
-                          <td className="px-4 py-3.5 font-medium text-neutral-900 whitespace-nowrap">
-                            {u.name}
-                          </td>
-                          <td className="px-4 py-3.5 text-neutral-700 whitespace-nowrap">
-                            {u.username}
-                          </td>
-                          <td className="px-4 py-3.5 text-neutral-600 whitespace-nowrap">
-                            {getRoleLabel(u.role)}
-                          </td>
-                          <td className="px-4 py-3.5 text-right tabular-nums whitespace-nowrap">
-                            {u.role === 'customer' ? (
-                              <div>
-                                <div className="font-semibold text-neutral-900">
-                                  {toBnNumber(u.points)}
+                      {members.map((u) => {
+                        const avatarSrc = avatars[u.username];
+                        const shown = isPasswordVisible(u.username);
+                        return (
+                          <tr key={u.username} className="hover:bg-neutral-50/70">
+                            <td className="px-4 py-3 whitespace-nowrap">
+                              <button
+                                type="button"
+                                onClick={() => setPreviewUserUsername(u.username)}
+                                aria-label={`${u.name}-এর ছবি দেখুন`}
+                                className="block rounded-full cursor-pointer"
+                              >
+                                <UserAvatar src={avatarSrc} alt={u.name} />
+                              </button>
+                            </td>
+                            <td className="px-4 py-3.5 whitespace-nowrap">
+                              <div className="font-medium text-neutral-900">{u.name}</div>
+                              {u.phone && (
+                                <div className="text-xs text-neutral-500 tabular-nums">
+                                  {u.phone}
                                 </div>
-                                <div className="text-xs text-neutral-500">
-                                  {formatTaka(u.points / POINTS_PER_TAKA_REDEEM)}
-                                </div>
+                              )}
+                            </td>
+                            <td className="px-4 py-3.5 text-neutral-700 whitespace-nowrap">
+                              {u.username}
+                            </td>
+                            <td className="px-4 py-3.5 whitespace-nowrap">
+                              <div className="inline-flex items-center gap-2">
+                                <span className="font-mono text-neutral-800">
+                                  {shown ? u.password : '••••••'}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => togglePasswordVisibility(u.username)}
+                                  aria-label={shown ? 'পাসওয়ার্ড লুকান' : 'পাসওয়ার্ড দেখুন'}
+                                  className="p-1 text-neutral-500 hover:text-neutral-900 rounded hover:bg-neutral-100 cursor-pointer"
+                                >
+                                  {shown ? (
+                                    <EyeOff className="w-4 h-4" />
+                                  ) : (
+                                    <Eye className="w-4 h-4" />
+                                  )}
+                                </button>
                               </div>
-                            ) : (
-                              <span className="text-neutral-400">-</span>
-                            )}
-                          </td>
-                        </tr>
-                      ))}
+                            </td>
+                            <td className="px-4 py-3.5 text-neutral-600 whitespace-nowrap">
+                              {getRoleLabel(u.role)}
+                            </td>
+                            <td className="px-4 py-3.5 text-right tabular-nums whitespace-nowrap">
+                              {u.role === 'customer' ? (
+                                <div>
+                                  <div className="font-semibold text-neutral-900">
+                                    {toBnNumber(u.points)}
+                                  </div>
+                                  <div className="text-xs text-neutral-500">
+                                    {formatTaka(u.points / POINTS_PER_TAKA_REDEEM)}
+                                  </div>
+                                </div>
+                              ) : (
+                                <span className="text-neutral-400">-</span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
@@ -1081,6 +1296,69 @@ export function AdminPage() {
               >
                 বাতিল
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* User Detail / Photo Preview Modal */}
+      {previewUser && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          onClick={() => setPreviewUserUsername(null)}
+        >
+          <div
+            className="w-full max-w-sm bg-white rounded-xl border border-neutral-200 shadow-lg p-5 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-neutral-900">ব্যবহারকারীর তথ্য</h3>
+              <button
+                type="button"
+                onClick={() => setPreviewUserUsername(null)}
+                aria-label="বন্ধ করুন"
+                className="p-1 text-neutral-500 hover:text-neutral-900 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="flex flex-col items-center text-center gap-2">
+              <UserAvatar
+                src={avatars[previewUser.username]}
+                alt={previewUser.name}
+                sizeClass="w-28 h-28"
+                iconClass="w-12 h-12"
+              />
+              <div>
+                <div className="text-base font-bold text-neutral-900">{previewUser.name}</div>
+                <div className="text-xs text-neutral-500">{getRoleLabel(previewUser.role)}</div>
+              </div>
+            </div>
+
+            <div className="space-y-2 border-t border-neutral-100 pt-3 text-sm">
+              <div className="flex justify-between gap-2">
+                <span className="text-neutral-500">ইউজারনেম</span>
+                <span className="font-medium text-neutral-900">{previewUser.username}</span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-neutral-500">পাসওয়ার্ড</span>
+                <span className="font-mono font-medium text-neutral-900">{previewUser.password}</span>
+              </div>
+              {previewUser.phone && (
+                <div className="flex justify-between gap-2">
+                  <span className="text-neutral-500">মোবাইল</span>
+                  <span className="font-medium text-neutral-900 tabular-nums">{previewUser.phone}</span>
+                </div>
+              )}
+              {previewUser.role === 'customer' && (
+                <div className="flex justify-between gap-2">
+                  <span className="text-neutral-500">পয়েন্ট</span>
+                  <span className="font-medium text-neutral-900 tabular-nums">
+                    {toBnNumber(previewUser.points)} ({formatTaka(previewUser.points / POINTS_PER_TAKA_REDEEM)})
+                  </span>
+                </div>
+              )}
             </div>
           </div>
         </div>

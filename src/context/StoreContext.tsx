@@ -73,6 +73,7 @@ interface StoreContextValue {
   updateUserProfile: (input: { name?: string; avatar?: string }) => void;
 
   members: MemberAccount[];
+  avatars: Record<string, string>;
   addMember: (input: {
     name: string;
     username: string;
@@ -513,6 +514,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         logout,
         updateUserProfile,
         members,
+        avatars,
         addMember,
         products,
         addProduct,
