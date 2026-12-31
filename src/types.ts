@@ -1,19 +1,24 @@
 export type UserRole = 'super_admin' | 'cashier' | 'customer';
 
 export interface AuthUser {
+  uid: string;
   username: string;
+  email: string;
   name: string;
   role: UserRole;
   avatar?: string;
 }
 
 export interface MemberAccount {
+  id: string;
   username: string;
+  email: string;
   password: string;
   name: string;
   role: UserRole;
   points: number;
   phone?: string;
+  authUid?: string;
 }
 
 export interface Product {
@@ -43,6 +48,7 @@ export type OrderStatus = 'pending' | 'ready' | 'completed' | 'cancelled';
 export interface OnlineOrder {
   id: string;
   orderNo: string;
+  customerUid: string;
   customerName: string;
   customerPhone: string;
   customerAddress: string;
@@ -59,12 +65,15 @@ export type DiscountType = 'amount' | 'percent';
 export interface PosSale {
   id: string;
   invoiceNo: string;
+  cashierUid: string;
   cashierUsername: string;
   items: OrderItem[];
   subtotal: number;
   discount: number;
   discountType?: DiscountType;
   discountInputValue?: number;
+  memberId?: string;
+  memberUid?: string;
   memberUsername?: string;
   memberName?: string;
   pointsEarned?: number;

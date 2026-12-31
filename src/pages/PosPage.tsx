@@ -44,7 +44,7 @@ interface WindowWithBarcodeDetector extends Window {
 }
 
 export function PosPage() {
-  const { user, members, products, sales, createPosSale, refundPosSale } = useStore();
+  const { user, authReady, members, products, sales, createPosSale, refundPosSale } = useStore();
   const [searchParams, setSearchParams] = useSearchParams();
   const goBack = useSafeBack('/');
 
@@ -142,6 +142,14 @@ export function PosPage() {
     () => billItems.reduce((sum, i) => sum + i.product.price * i.quantity, 0),
     [billItems]
   );
+
+  if (!authReady) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-neutral-50 text-neutral-600 text-sm">
+        লোড হচ্ছে...
+      </div>
+    );
+  }
 
   if (!user) {
     return <Navigate to="/login" replace />;
@@ -313,7 +321,7 @@ export function PosPage() {
     setBillItems((prev) => prev.filter((item) => item.product.id !== productId));
   };
 
-  const completeSale = () => {
+  const completeSale = async () => {
     setBillError('');
     if (billItems.length === 0) {
       setBillError('পণ্য যোগ করুন');
@@ -323,7 +331,7 @@ export function PosPage() {
       setBillError('প্রাপ্ত টাকা কম');
       return;
     }
-    const sale = createPosSale({
+    const sale = await createPosSale({
       items: billItems.map((item) => ({
         productId: item.product.id,
         name: item.product.name,
@@ -351,9 +359,9 @@ export function PosPage() {
     setReceiptSale(sale);
   };
 
-  const confirmRefund = () => {
+  const confirmRefund = async () => {
     if (!refundTarget) return;
-    refundPosSale(refundTarget.id, refundReason);
+    await refundPosSale(refundTarget.id, refundReason);
     setRefundTarget(null);
     setRefundReason('');
   };

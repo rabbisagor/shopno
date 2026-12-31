@@ -22,7 +22,8 @@ import {
   User,
 } from 'lucide-react';
 import { POINTS_PER_TAKA_REDEEM, useStore } from '../context/StoreContext';
-import type { OnlineOrder, OrderStatus, PosSale, Product } from '../types';
+import { FIREBASE_CONSOLE_AUTH_URL } from '../firebase';
+import type { OnlineOrder, OrderStatus, PosSale, Product, UserRole } from '../types';
 import {
   compressImageFile,
   formatBnDateTime,
@@ -79,6 +80,10 @@ function UserAvatar({
 export function AdminPage() {
   const {
     user,
+    authReady,
+    catalogSeeded,
+    isUsingFallbackCatalog,
+    seedDefaultCatalog,
     logout,
     products,
     addProduct,
@@ -94,6 +99,8 @@ export function AdminPage() {
     members,
     avatars,
     addMember,
+    updateMemberRole,
+    deleteMember,
   } = useStore();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -134,12 +141,20 @@ export function AdminPage() {
   const [refundTarget, setRefundTarget] = useState<PosSale | null>(null);
   const [refundReason, setRefundReason] = useState('');
 
-  // Add member form
+  // Add member / signup form
   const [memberName, setMemberName] = useState('');
   const [memberUsername, setMemberUsername] = useState('');
   const [memberPassword, setMemberPassword] = useState('');
   const [memberPhone, setMemberPhone] = useState('');
+  const [memberRole, setMemberRole] = useState<UserRole>('customer');
   const [memberError, setMemberError] = useState('');
+  const [memberWarning, setMemberWarning] = useState('');
+  const [memberSuccess, setMemberSuccess] = useState('');
+  const [memberBusy, setMemberBusy] = useState(false);
+
+  // Catalog seed state
+  const [seeding, setSeeding] = useState(false);
+  const [seedMessage, setSeedMessage] = useState('');
 
   // Super admin user viewer state
   const [visiblePasswords, setVisiblePasswords] = useState<Record<string, boolean>>({});
@@ -198,6 +213,14 @@ export function AdminPage() {
     );
   }, [products, productSearch]);
 
+  if (!authReady) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-neutral-50 text-neutral-600 text-sm">
+        লোড হচ্ছে...
+      </div>
+    );
+  }
+
   if (!user) {
     return <Navigate to="/login" replace />;
   }
@@ -245,7 +268,7 @@ export function AdminPage() {
     }
   };
 
-  const handleProductSubmit = (e: FormEvent) => {
+  const handleProductSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setFormError('');
     const price = Number(formPrice);
@@ -273,18 +296,18 @@ export function AdminPage() {
       image: formImage.trim() || undefined,
     };
     if (editingProduct) {
-      updateProduct(editingProduct.id, payload);
+      await updateProduct(editingProduct.id, payload);
     } else {
-      addProduct(payload);
+      await addProduct(payload);
     }
     setProductModalOpen(false);
   };
 
-  const handleAddCategory = (e: FormEvent) => {
+  const handleAddCategory = async (e: FormEvent) => {
     e.preventDefault();
     setCategoryError('');
     if (!newCategory.trim()) return;
-    const ok = addCategory(newCategory);
+    const ok = await addCategory(newCategory);
     if (!ok) {
       setCategoryError('এই ক্যাটাগরি ইতিমধ্যে আছে');
       return;
@@ -292,8 +315,8 @@ export function AdminPage() {
     setNewCategory('');
   };
 
-  const handleLogout = () => {
-    logout();
+  const handleLogout = async () => {
+    await logout();
     navigate('/login', { replace: true });
   };
 
@@ -465,18 +488,43 @@ export function AdminPage() {
                 <div className="text-sm text-neutral-700">
                   {products.length === 0 ? 'কোনো পণ্য নেই' : `মোট ${toBnNumber(products.length)}টি পণ্য রয়েছে`}
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTab('products');
-                    openAddProduct();
-                  }}
-                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-[#DC0015] hover:bg-[#B80012] text-white text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <Plus className="w-4 h-4" />
-                  <span>পণ্য যোগ করুন</span>
-                </button>
+                <div className="flex flex-wrap gap-2">
+                  {!catalogSeeded && isUsingFallbackCatalog && (
+                    <button
+                      type="button"
+                      disabled={seeding}
+                      onClick={async () => {
+                        setSeeding(true);
+                        setSeedMessage('');
+                        const res = await seedDefaultCatalog();
+                        setSeeding(false);
+                        setSeedMessage(
+                          res.ok
+                            ? 'সব পণ্য ডাটাবেসে সংরক্ষিত হয়েছে'
+                            : res.error ?? 'সংরক্ষণ করা যায়নি'
+                        );
+                      }}
+                      className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg border border-neutral-300 bg-white hover:bg-neutral-50 text-neutral-800 text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+                    >
+                      <span>{seeding ? 'সংরক্ষণ হচ্ছে...' : 'ডিফল্ট পণ্য ডাটাবেসে সেভ করুন'}</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTab('products');
+                      openAddProduct();
+                    }}
+                    className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-[#DC0015] hover:bg-[#B80012] text-white text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>পণ্য যোগ করুন</span>
+                  </button>
+                </div>
               </div>
+              {seedMessage && (
+                <p className="text-sm text-green-700">{seedMessage}</p>
+              )}
             </div>
           )}
 
@@ -817,28 +865,42 @@ export function AdminPage() {
           {tab === 'users' && (
             <div className="space-y-5 max-w-5xl">
               <form
-                onSubmit={(e) => {
+                onSubmit={async (e) => {
                   e.preventDefault();
                   setMemberError('');
-                  const res = addMember({
-                    name: memberName,
-                    username: memberUsername,
-                    password: memberPassword,
-                    phone: memberPhone,
-                  });
-                  if (!res.ok) {
-                    setMemberError(res.error ?? 'ত্রুটি হয়েছে');
-                    return;
+                  setMemberWarning('');
+                  setMemberSuccess('');
+                  setMemberBusy(true);
+                  try {
+                    const res = await addMember({
+                      name: memberName,
+                      username: memberUsername,
+                      password: memberPassword,
+                      phone: memberPhone,
+                      role: memberRole,
+                    });
+                    if (!res.ok) {
+                      setMemberError(res.error ?? 'ত্রুটি হয়েছে');
+                      return;
+                    }
+                    if (res.warning) {
+                      setMemberWarning(res.warning);
+                    } else {
+                      setMemberSuccess('নতুন অ্যাকাউন্ট তৈরি হয়েছে');
+                    }
+                    setMemberName('');
+                    setMemberUsername('');
+                    setMemberPassword('');
+                    setMemberPhone('');
+                    setMemberRole('customer');
+                  } finally {
+                    setMemberBusy(false);
                   }
-                  setMemberName('');
-                  setMemberUsername('');
-                  setMemberPassword('');
-                  setMemberPhone('');
                 }}
                 className="bg-white border border-neutral-200 rounded-xl p-4 space-y-3"
               >
-                <div className="text-sm font-semibold text-neutral-900">নতুন মেম্বার</div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+                <div className="text-sm font-semibold text-neutral-900">নতুন ইউজার / সাইন আপ</div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5">
                   <input
                     type="text"
                     required
@@ -852,15 +914,16 @@ export function AdminPage() {
                     required
                     value={memberUsername}
                     onChange={(e) => setMemberUsername(e.target.value)}
-                    placeholder="ইউজারনেম"
+                    placeholder="ইউজারনেম (ইংরেজি)"
                     className="px-3 py-2 text-sm rounded-lg border border-neutral-300 focus:outline-none focus:border-[#DC0015]"
                   />
                   <input
                     type="text"
                     required
+                    minLength={6}
                     value={memberPassword}
                     onChange={(e) => setMemberPassword(e.target.value)}
-                    placeholder="পাসওয়ার্ড"
+                    placeholder="পাসওয়ার্ড (৬+)"
                     className="px-3 py-2 text-sm rounded-lg border border-neutral-300 focus:outline-none focus:border-[#DC0015]"
                   />
                   <input
@@ -870,14 +933,38 @@ export function AdminPage() {
                     placeholder="মোবাইল (ঐচ্ছিক)"
                     className="px-3 py-2 text-sm rounded-lg border border-neutral-300 focus:outline-none focus:border-[#DC0015]"
                   />
+                  <select
+                    value={memberRole}
+                    onChange={(e) => setMemberRole(e.target.value as UserRole)}
+                    className="px-3 py-2 text-sm rounded-lg border border-neutral-300 bg-white focus:outline-none focus:border-[#DC0015]"
+                  >
+                    <option value="customer">কাস্টমার</option>
+                    <option value="cashier">ক্যাশিয়ার</option>
+                    <option value="super_admin">সুপার এডমিন</option>
+                  </select>
                   <button
                     type="submit"
-                    className="px-4 py-2 rounded-lg bg-[#DC0015] hover:bg-[#B80012] text-white text-sm font-medium cursor-pointer whitespace-nowrap"
+                    disabled={memberBusy}
+                    className="px-4 py-2 rounded-lg bg-[#DC0015] hover:bg-[#B80012] text-white text-sm font-medium cursor-pointer whitespace-nowrap disabled:opacity-60"
                   >
-                    যোগ করুন
+                    {memberBusy ? 'তৈরি হচ্ছে...' : 'যোগ করুন'}
                   </button>
                 </div>
                 {memberError && <p className="text-xs text-[#DC0015]">{memberError}</p>}
+                {memberSuccess && <p className="text-xs text-green-700">{memberSuccess}</p>}
+                {memberWarning && (
+                  <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 space-y-1">
+                    <p>ডাটাবেসে অ্যাকাউন্ট সংরক্ষিত হয়েছে। {memberWarning}</p>
+                    <a
+                      href={FIREBASE_CONSOLE_AUTH_URL}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-block underline font-semibold"
+                    >
+                      Firebase Console এ Email/Password চালু করুন
+                    </a>
+                  </div>
+                )}
               </form>
 
               <div className="flex items-center justify-between gap-2">
@@ -908,9 +995,10 @@ export function AdminPage() {
                 {members.map((u) => {
                   const avatarSrc = avatars[u.username];
                   const shown = isPasswordVisible(u.username);
+                  const isSelf = u.id === user.uid;
                   return (
                     <div
-                      key={u.username}
+                      key={u.id}
                       className="bg-white border border-neutral-200 rounded-xl p-4 space-y-3"
                     >
                       <div className="flex items-center justify-between gap-3">
@@ -931,16 +1019,28 @@ export function AdminPage() {
                             )}
                           </div>
                         </div>
-                        {u.role === 'customer' && (
-                          <div className="text-right tabular-nums shrink-0">
-                            <div className="text-sm font-semibold text-neutral-900">
-                              {toBnNumber(u.points)} পয়েন্ট
+                        <div className="flex items-center gap-2 shrink-0">
+                          {u.role === 'customer' && (
+                            <div className="text-right tabular-nums">
+                              <div className="text-sm font-semibold text-neutral-900">
+                                {toBnNumber(u.points)} পয়েন্ট
+                              </div>
+                              <div className="text-xs text-neutral-500">
+                                {formatTaka(u.points / POINTS_PER_TAKA_REDEEM)}
+                              </div>
                             </div>
-                            <div className="text-xs text-neutral-500">
-                              {formatTaka(u.points / POINTS_PER_TAKA_REDEEM)}
-                            </div>
-                          </div>
-                        )}
+                          )}
+                          {!isSelf && (
+                            <button
+                              type="button"
+                              onClick={() => void deleteMember(u.id)}
+                              aria-label={`${u.name} মুছুন`}
+                              className="p-1.5 text-neutral-400 hover:text-[#DC0015] rounded-lg hover:bg-red-50 cursor-pointer"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          )}
+                        </div>
                       </div>
 
                       <div className="grid grid-cols-2 gap-2 pt-2.5 border-t border-neutral-100 text-xs">
@@ -954,23 +1054,40 @@ export function AdminPage() {
                           <div className="text-neutral-500">পাসওয়ার্ড</div>
                           <div className="flex items-center gap-1.5 mt-0.5">
                             <span className="font-medium text-neutral-900 font-mono break-all">
-                              {shown ? u.password : '••••••'}
+                              {u.password ? (shown ? u.password : '••••••') : '-'}
                             </span>
-                            <button
-                              type="button"
-                              onClick={() => togglePasswordVisibility(u.username)}
-                              aria-label={shown ? 'পাসওয়ার্ড লুকান' : 'পাসওয়ার্ড দেখুন'}
-                              className="p-1 text-neutral-500 hover:text-neutral-900 cursor-pointer shrink-0"
-                            >
-                              {shown ? (
-                                <EyeOff className="w-3.5 h-3.5" />
-                              ) : (
-                                <Eye className="w-3.5 h-3.5" />
-                              )}
-                            </button>
+                            {u.password && (
+                              <button
+                                type="button"
+                                onClick={() => togglePasswordVisibility(u.username)}
+                                aria-label={shown ? 'পাসওয়ার্ড লুকান' : 'পাসওয়ার্ড দেখুন'}
+                                className="p-1 text-neutral-500 hover:text-neutral-900 cursor-pointer shrink-0"
+                              >
+                                {shown ? (
+                                  <EyeOff className="w-3.5 h-3.5" />
+                                ) : (
+                                  <Eye className="w-3.5 h-3.5" />
+                                )}
+                              </button>
+                            )}
                           </div>
                         </div>
                       </div>
+
+                      {!isSelf && (
+                        <div className="pt-2 border-t border-neutral-100 flex items-center justify-between gap-2 text-xs">
+                          <span className="text-neutral-500">ভূমিকা পরিবর্তন</span>
+                          <select
+                            value={u.role}
+                            onChange={(e) => void updateMemberRole(u.id, e.target.value as UserRole)}
+                            className="px-2.5 py-1 rounded-md border border-neutral-300 bg-white text-neutral-800"
+                          >
+                            <option value="customer">কাস্টমার</option>
+                            <option value="cashier">ক্যাশিয়ার</option>
+                            <option value="super_admin">সুপার এডমিন</option>
+                          </select>
+                        </div>
+                      )}
                     </div>
                   );
                 })}
@@ -988,14 +1105,16 @@ export function AdminPage() {
                         <th className="text-left font-medium px-4 py-3">পাসওয়ার্ড</th>
                         <th className="text-left font-medium px-4 py-3">ভূমিকা</th>
                         <th className="text-right font-medium px-4 py-3">পয়েন্ট</th>
+                        <th className="text-right font-medium px-4 py-3">অ্যাকশন</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-neutral-100">
                       {members.map((u) => {
                         const avatarSrc = avatars[u.username];
                         const shown = isPasswordVisible(u.username);
+                        const isSelf = u.id === user.uid;
                         return (
-                          <tr key={u.username} className="hover:bg-neutral-50/70">
+                          <tr key={u.id} className="hover:bg-neutral-50/70">
                             <td className="px-4 py-3 whitespace-nowrap">
                               <button
                                 type="button"
@@ -1020,24 +1139,40 @@ export function AdminPage() {
                             <td className="px-4 py-3.5 whitespace-nowrap">
                               <div className="inline-flex items-center gap-2">
                                 <span className="font-mono text-neutral-800">
-                                  {shown ? u.password : '••••••'}
+                                  {u.password ? (shown ? u.password : '••••••') : '-'}
                                 </span>
-                                <button
-                                  type="button"
-                                  onClick={() => togglePasswordVisibility(u.username)}
-                                  aria-label={shown ? 'পাসওয়ার্ড লুকান' : 'পাসওয়ার্ড দেখুন'}
-                                  className="p-1 text-neutral-500 hover:text-neutral-900 rounded hover:bg-neutral-100 cursor-pointer"
-                                >
-                                  {shown ? (
-                                    <EyeOff className="w-4 h-4" />
-                                  ) : (
-                                    <Eye className="w-4 h-4" />
-                                  )}
-                                </button>
+                                {u.password && (
+                                  <button
+                                    type="button"
+                                    onClick={() => togglePasswordVisibility(u.username)}
+                                    aria-label={shown ? 'পাসওয়ার্ড লুকান' : 'পাসওয়ার্ড দেখুন'}
+                                    className="p-1 text-neutral-500 hover:text-neutral-900 rounded hover:bg-neutral-100 cursor-pointer"
+                                  >
+                                    {shown ? (
+                                      <EyeOff className="w-4 h-4" />
+                                    ) : (
+                                      <Eye className="w-4 h-4" />
+                                    )}
+                                  </button>
+                                )}
                               </div>
                             </td>
                             <td className="px-4 py-3.5 text-neutral-600 whitespace-nowrap">
-                              {getRoleLabel(u.role)}
+                              {isSelf ? (
+                                getRoleLabel(u.role)
+                              ) : (
+                                <select
+                                  value={u.role}
+                                  onChange={(e) =>
+                                    void updateMemberRole(u.id, e.target.value as UserRole)
+                                  }
+                                  className="px-2 py-1 text-xs rounded-md border border-neutral-300 bg-white text-neutral-800"
+                                >
+                                  <option value="customer">কাস্টমার</option>
+                                  <option value="cashier">ক্যাশিয়ার</option>
+                                  <option value="super_admin">সুপার এডমিন</option>
+                                </select>
+                              )}
                             </td>
                             <td className="px-4 py-3.5 text-right tabular-nums whitespace-nowrap">
                               {u.role === 'customer' ? (
@@ -1051,6 +1186,18 @@ export function AdminPage() {
                                 </div>
                               ) : (
                                 <span className="text-neutral-400">-</span>
+                              )}
+                            </td>
+                            <td className="px-4 py-3.5 text-right whitespace-nowrap">
+                              {!isSelf && (
+                                <button
+                                  type="button"
+                                  onClick={() => void deleteMember(u.id)}
+                                  aria-label={`${u.name} মুছুন`}
+                                  className="p-1.5 text-neutral-400 hover:text-[#DC0015] rounded hover:bg-red-50 cursor-pointer"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
                               )}
                             </td>
                           </tr>
@@ -1280,8 +1427,8 @@ export function AdminPage() {
             <div className="flex gap-2.5">
               <button
                 type="button"
-                onClick={() => {
-                  refundPosSale(refundTarget.id, refundReason);
+                onClick={async () => {
+                  await refundPosSale(refundTarget.id, refundReason);
                   setRefundTarget(null);
                   setRefundReason('');
                 }}
@@ -1343,7 +1490,9 @@ export function AdminPage() {
               </div>
               <div className="flex justify-between gap-2">
                 <span className="text-neutral-500">পাসওয়ার্ড</span>
-                <span className="font-mono font-medium text-neutral-900">{previewUser.password}</span>
+                <span className="font-mono font-medium text-neutral-900">
+                  {previewUser.password || '-'}
+                </span>
               </div>
               {previewUser.phone && (
                 <div className="flex justify-between gap-2">

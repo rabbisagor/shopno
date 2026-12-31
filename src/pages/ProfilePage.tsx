@@ -24,7 +24,7 @@ import { BrandLogo } from '../components/BrandLogo';
 import { ReceiptModal } from '../components/ReceiptModal';
 
 export function ProfilePage() {
-  const { user, members, sales, logout, updateUserProfile } = useStore();
+  const { user, authReady, members, sales, logout, updateUserProfile } = useStore();
   const navigate = useNavigate();
   const backTarget =
     user?.role === 'super_admin' ? '/admin' : user?.role === 'cashier' ? '/pos' : '/';
@@ -49,6 +49,14 @@ export function ProfilePage() {
     [sales, user]
   );
 
+  if (!authReady) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-neutral-50 text-neutral-600 text-sm">
+        লোড হচ্ছে...
+      </div>
+    );
+  }
+
   if (!user) {
     return <Navigate to="/login" replace />;
   }
@@ -59,29 +67,29 @@ export function ProfilePage() {
     setUploadError('');
     setSavedMessage('');
     try {
-      const dataUrl = await compressImageFile(file, 400, 0.8);
+      const dataUrl = await compressImageFile(file, 320, 0.72);
       setImgFailed(false);
-      updateUserProfile({ avatar: dataUrl });
+      await updateUserProfile({ avatar: dataUrl });
       setSavedMessage('ছবি আপডেট হয়েছে');
     } catch {
       setUploadError('ছবি লোড হয়নি');
     }
   };
 
-  const handleRemovePhoto = () => {
-    updateUserProfile({ avatar: '' });
+  const handleRemovePhoto = async () => {
+    await updateUserProfile({ avatar: '' });
     setImgFailed(false);
     setSavedMessage('ছবি মুছে ফেলা হয়েছে');
   };
 
-  const handleSaveName = (e: FormEvent) => {
+  const handleSaveName = async (e: FormEvent) => {
     e.preventDefault();
-    updateUserProfile({ name });
+    await updateUserProfile({ name });
     setSavedMessage('সংরক্ষিত হয়েছে');
   };
 
-  const handleLogout = () => {
-    logout();
+  const handleLogout = async () => {
+    await logout();
     navigate('/', { replace: true });
   };
 
