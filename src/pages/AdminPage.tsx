@@ -146,7 +146,9 @@ export function AdminPage() {
   const [memberUsername, setMemberUsername] = useState('');
   const [memberPassword, setMemberPassword] = useState('');
   const [memberPhone, setMemberPhone] = useState('');
-  const [memberRole, setMemberRole] = useState<UserRole>('customer');
+  const [memberRole, setMemberRole] = useState<UserRole>('cashier');
+  const [memberAvatar, setMemberAvatar] = useState('');
+  const [memberRoleFilter, setMemberRoleFilter] = useState<'all' | UserRole>('all');
   const [memberError, setMemberError] = useState('');
   const [memberWarning, setMemberWarning] = useState('');
   const [memberSuccess, setMemberSuccess] = useState('');
@@ -212,6 +214,21 @@ export function AdminPage() {
         p.code.toLowerCase().includes(q)
     );
   }, [products, productSearch]);
+
+  const filteredMembers = useMemo(() => {
+    if (memberRoleFilter === 'all') return members;
+    return members.filter((m) => m.role === memberRoleFilter);
+  }, [members, memberRoleFilter]);
+
+  const roleCounts = useMemo(
+    () => ({
+      all: members.length,
+      super_admin: members.filter((m) => m.role === 'super_admin').length,
+      cashier: members.filter((m) => m.role === 'cashier').length,
+      customer: members.filter((m) => m.role === 'customer').length,
+    }),
+    [members]
+  );
 
   if (!authReady) {
     return (
@@ -509,6 +526,17 @@ export function AdminPage() {
                       <span>{seeding ? 'সংরক্ষণ হচ্ছে...' : 'ডিফল্ট পণ্য ডাটাবেসে সেভ করুন'}</span>
                     </button>
                   )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMemberRole('cashier');
+                      setTab('users');
+                    }}
+                    className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg border border-neutral-300 bg-white hover:bg-neutral-50 text-neutral-800 text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <Users className="w-4 h-4" />
+                    <span>নতুন ক্যাশিয়ার / ইউজার</span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => {
@@ -878,6 +906,7 @@ export function AdminPage() {
                       password: memberPassword,
                       phone: memberPhone,
                       role: memberRole,
+                      avatar: memberAvatar || undefined,
                     });
                     if (!res.ok) {
                       setMemberError(res.error ?? 'ত্রুটি হয়েছে');
@@ -886,21 +915,58 @@ export function AdminPage() {
                     if (res.warning) {
                       setMemberWarning(res.warning);
                     } else {
-                      setMemberSuccess('নতুন অ্যাকাউন্ট তৈরি হয়েছে');
+                      setMemberSuccess(
+                        memberRole === 'cashier'
+                          ? 'নতুন ক্যাশিয়ার যোগ হয়েছে'
+                          : memberRole === 'super_admin'
+                            ? 'নতুন সুপার এডমিন যোগ হয়েছে'
+                            : 'নতুন ইউজার যোগ হয়েছে'
+                      );
                     }
                     setMemberName('');
                     setMemberUsername('');
                     setMemberPassword('');
                     setMemberPhone('');
-                    setMemberRole('customer');
+                    setMemberAvatar('');
                   } finally {
                     setMemberBusy(false);
                   }
                 }}
-                className="bg-white border border-neutral-200 rounded-xl p-4 space-y-3"
+                className="bg-white border border-neutral-200 rounded-xl p-4 space-y-3.5"
               >
-                <div className="text-sm font-semibold text-neutral-900">নতুন ইউজার / সাইন আপ</div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-sm font-semibold text-neutral-900">
+                    {memberRole === 'cashier'
+                      ? 'নতুন ক্যাশিয়ার যোগ করুন'
+                      : memberRole === 'super_admin'
+                        ? 'নতুন সুপার এডমিন যোগ করুন'
+                        : 'নতুন ইউজার / কাস্টমার যোগ করুন'}
+                  </div>
+                  <div className="inline-flex items-center gap-1 p-1 bg-neutral-100 rounded-lg">
+                    {(
+                      [
+                        { id: 'cashier', label: 'ক্যাশিয়ার' },
+                        { id: 'customer', label: 'কাস্টমার' },
+                        { id: 'super_admin', label: 'এডমিন' },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setMemberRole(opt.id)}
+                        className={`px-2.5 py-1 text-xs rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                          memberRole === opt.id
+                            ? 'bg-white text-neutral-900 font-semibold shadow-sm'
+                            : 'text-neutral-600 hover:text-neutral-900'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
                   <input
                     type="text"
                     required
@@ -914,7 +980,7 @@ export function AdminPage() {
                     required
                     value={memberUsername}
                     onChange={(e) => setMemberUsername(e.target.value)}
-                    placeholder="ইউজারনেম (ইংরেজি)"
+                    placeholder="ইউজারনেম বা ইমেইল"
                     className="px-3 py-2 text-sm rounded-lg border border-neutral-300 focus:outline-none focus:border-[#DC0015]"
                   />
                   <input
@@ -933,23 +999,58 @@ export function AdminPage() {
                     placeholder="মোবাইল (ঐচ্ছিক)"
                     className="px-3 py-2 text-sm rounded-lg border border-neutral-300 focus:outline-none focus:border-[#DC0015]"
                   />
-                  <select
-                    value={memberRole}
-                    onChange={(e) => setMemberRole(e.target.value as UserRole)}
-                    className="px-3 py-2 text-sm rounded-lg border border-neutral-300 bg-white focus:outline-none focus:border-[#DC0015]"
-                  >
-                    <option value="customer">কাস্টমার</option>
-                    <option value="cashier">ক্যাশিয়ার</option>
-                    <option value="super_admin">সুপার এডমিন</option>
-                  </select>
                   <button
                     type="submit"
                     disabled={memberBusy}
                     className="px-4 py-2 rounded-lg bg-[#DC0015] hover:bg-[#B80012] text-white text-sm font-medium cursor-pointer whitespace-nowrap disabled:opacity-60"
                   >
-                    {memberBusy ? 'তৈরি হচ্ছে...' : 'যোগ করুন'}
+                    {memberBusy
+                      ? 'তৈরি হচ্ছে...'
+                      : memberRole === 'cashier'
+                        ? 'ক্যাশিয়ার যোগ করুন'
+                        : 'যোগ করুন'}
                   </button>
                 </div>
+
+                <div className="flex flex-wrap items-center gap-3">
+                  <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-neutral-300 bg-white hover:bg-neutral-50 text-xs font-medium text-neutral-700 cursor-pointer">
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>{memberAvatar ? 'ছবি পরিবর্তন' : 'ছবি আপলোড (ঐচ্ছিক)'}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        try {
+                          const dataUrl = await compressImageFile(file, 320, 0.72);
+                          setMemberAvatar(dataUrl);
+                          setMemberError('');
+                        } catch {
+                          setMemberError('ছবি লোড হয়নি');
+                        }
+                      }}
+                    />
+                  </label>
+                  {memberAvatar && (
+                    <div className="inline-flex items-center gap-2">
+                      <img
+                        src={memberAvatar}
+                        alt="নতুন ব্যবহারকারীর ছবি"
+                        className="w-8 h-8 rounded-full object-cover border border-neutral-200"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setMemberAvatar('')}
+                        className="text-xs text-[#DC0015] hover:underline cursor-pointer"
+                      >
+                        বাদ দিন
+                      </button>
+                    </div>
+                  )}
+                </div>
+
                 {memberError && <p className="text-xs text-[#DC0015]">{memberError}</p>}
                 {memberSuccess && <p className="text-xs text-green-700">{memberSuccess}</p>}
                 {memberWarning && (
@@ -967,14 +1068,34 @@ export function AdminPage() {
                 )}
               </form>
 
-              <div className="flex items-center justify-between gap-2">
-                <div className="text-sm font-semibold text-neutral-900 tabular-nums">
-                  মোট ব্যবহারকারী: {toBnNumber(members.length)} জন
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                  {(
+                    [
+                      { id: 'all', label: `সবাই (${toBnNumber(roleCounts.all)})` },
+                      { id: 'cashier', label: `ক্যাশিয়ার (${toBnNumber(roleCounts.cashier)})` },
+                      { id: 'customer', label: `কাস্টমার (${toBnNumber(roleCounts.customer)})` },
+                      { id: 'super_admin', label: `এডমিন (${toBnNumber(roleCounts.super_admin)})` },
+                    ] as const
+                  ).map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setMemberRoleFilter(f.id)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                        memberRoleFilter === f.id
+                          ? 'bg-neutral-900 text-white'
+                          : 'bg-white border border-neutral-200 text-neutral-700 hover:bg-neutral-50'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
                 </div>
                 <button
                   type="button"
                   onClick={toggleAllPasswords}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-neutral-300 bg-white hover:bg-neutral-50 text-xs font-medium text-neutral-700 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-neutral-300 bg-white hover:bg-neutral-50 text-xs font-medium text-neutral-700 cursor-pointer shrink-0"
                 >
                   {allPasswordsVisible ? (
                     <>
@@ -992,7 +1113,7 @@ export function AdminPage() {
 
               {/* Mobile card list */}
               <div className="md:hidden space-y-3">
-                {members.map((u) => {
+                {filteredMembers.map((u) => {
                   const avatarSrc = avatars[u.username];
                   const shown = isPasswordVisible(u.username);
                   const isSelf = u.id === user.uid;
@@ -1109,7 +1230,7 @@ export function AdminPage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-neutral-100">
-                      {members.map((u) => {
+                      {filteredMembers.map((u) => {
                         const avatarSrc = avatars[u.username];
                         const shown = isPasswordVisible(u.username);
                         const isSelf = u.id === user.uid;

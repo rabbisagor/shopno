@@ -83,7 +83,12 @@ interface StoreContextValue {
     password: string;
     phone?: string;
     role?: UserRole;
+    avatar?: string;
   }) => Promise<ActionResult>;
+  updateMember: (
+    accountId: string,
+    input: { name?: string; phone?: string; role?: UserRole; avatar?: string }
+  ) => Promise<ActionResult>;
   updateMemberRole: (accountId: string, role: UserRole) => Promise<ActionResult>;
   deleteMember: (accountId: string) => Promise<ActionResult>;
 
@@ -750,24 +755,41 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       password: string;
       phone?: string;
       role?: UserRole;
+      avatar?: string;
     }): Promise<ActionResult> => {
       const name = input.name.trim();
-      const username = sanitizeUsername(input.username);
+      const rawIdentifier = input.username.trim();
+      const isEmailInput = rawIdentifier.includes('@');
+      const username = sanitizeUsername(
+        isEmailInput ? rawIdentifier.split('@')[0] ?? '' : rawIdentifier
+      );
+      const email = isEmailInput
+        ? rawIdentifier.toLowerCase()
+        : usernameToEmail(username);
       const password = input.password;
       const role: UserRole = input.role ?? 'customer';
       const phone = input.phone?.trim() || undefined;
+      const avatar = input.avatar?.trim() || undefined;
 
-      if (!name || !username || !password) {
+      if (!name || !rawIdentifier || !password) {
         return { ok: false, error: 'সকল তথ্য পূরণ করুন' };
+      }
+      if (!username) {
+        return { ok: false, error: 'ইংরেজি অক্ষর বা সংখ্যা দিয়ে ইউজারনেম লিখুন' };
       }
       if (password.length < 6) {
         return { ok: false, error: 'পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে' };
       }
-      if (members.some((m) => m.username.toLowerCase() === username.toLowerCase())) {
-        return { ok: false, error: 'এই ইউজারনেম ইতিমধ্যে আছে' };
+      if (
+        members.some(
+          (m) =>
+            m.username.toLowerCase() === username.toLowerCase() ||
+            m.email.toLowerCase() === email.toLowerCase()
+        )
+      ) {
+        return { ok: false, error: 'এই ইউজারনেম বা ইমেইল ইতিমধ্যে আছে' };
       }
 
-      const email = usernameToEmail(username);
       let newDocId = createId('acc');
       let authUid: string | undefined;
       let warning: string | undefined;
@@ -808,6 +830,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           password,
           updatedAt: serverTimestamp(),
         });
+        if (avatar) {
+          batch.set(doc(db, 'avatars', newDocId), {
+            dataUrl: avatar,
+            updatedAt: serverTimestamp(),
+          });
+        }
         await batch.commit();
 
         setMembers((prev) => [
@@ -824,6 +852,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             authUid,
           },
         ]);
+        if (avatar) {
+          setAvatars((prev) => ({ ...prev, [username]: avatar }));
+        }
         return { ok: true, warning };
       } catch (err) {
         handleFirestoreError(err, OperationType.CREATE, `accounts/${newDocId}`);
@@ -832,22 +863,68 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     [members]
   );
 
-  const updateMemberRole = useCallback(
-    async (accountId: string, role: UserRole): Promise<ActionResult> => {
+  const updateMember = useCallback(
+    async (
+      accountId: string,
+      input: { name?: string; phone?: string; role?: UserRole; avatar?: string }
+    ): Promise<ActionResult> => {
+      const target = members.find((m) => m.id === accountId);
+      if (!target) return { ok: false, error: 'ব্যবহারকারী পাওয়া যায়নি' };
+
       try {
-        await updateDoc(doc(db, 'accounts', accountId), {
-          role,
+        const patch: Record<string, unknown> = {
           updatedAt: serverTimestamp(),
-        });
+        };
+        if (input.name !== undefined && input.name.trim()) patch.name = input.name.trim();
+        if (input.phone !== undefined) patch.phone = input.phone.trim();
+        if (input.role !== undefined) patch.role = input.role;
+
+        if (Object.keys(patch).length > 1) {
+          await updateDoc(doc(db, 'accounts', accountId), patch);
+        }
+
+        if (input.avatar !== undefined) {
+          if (input.avatar) {
+            await setDoc(doc(db, 'avatars', accountId), {
+              dataUrl: input.avatar,
+              updatedAt: serverTimestamp(),
+            });
+            setAvatars((prev) => ({ ...prev, [target.username]: input.avatar! }));
+          } else {
+            await deleteDoc(doc(db, 'avatars', accountId));
+            setAvatars((prev) => {
+              const copy = { ...prev };
+              delete copy[target.username];
+              return copy;
+            });
+          }
+        }
+
         setMembers((prev) =>
-          prev.map((m) => (m.id === accountId ? { ...m, role } : m))
+          prev.map((m) =>
+            m.id === accountId
+              ? {
+                  ...m,
+                  name: input.name !== undefined && input.name.trim() ? input.name.trim() : m.name,
+                  phone: input.phone !== undefined ? input.phone.trim() || undefined : m.phone,
+                  role: input.role ?? m.role,
+                }
+              : m
+          )
         );
         return { ok: true };
       } catch (err) {
         handleFirestoreError(err, OperationType.UPDATE, `accounts/${accountId}`);
       }
     },
-    []
+    [members]
+  );
+
+  const updateMemberRole = useCallback(
+    async (accountId: string, role: UserRole): Promise<ActionResult> => {
+      return updateMember(accountId, { role });
+    },
+    [updateMember]
   );
 
   const deleteMember = useCallback(async (accountId: string): Promise<ActionResult> => {
@@ -1287,6 +1364,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         members,
         avatars,
         addMember,
+        updateMember,
         updateMemberRole,
         deleteMember,
         products,
