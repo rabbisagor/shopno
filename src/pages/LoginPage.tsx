@@ -7,7 +7,7 @@ import { BrandLogo } from '../components/BrandLogo';
 import { FIREBASE_CONSOLE_AUTH_URL } from '../firebase';
 
 export function LoginPage() {
-  const { user, authReady, login, loginWithGoogle } = useStore();
+  const { user, authReady, login } = useStore();
   const navigate = useNavigate();
   const goBack = useSafeBack('/');
 
@@ -51,23 +51,6 @@ export function LoginPage() {
     }
   };
 
-  const handleGoogleLogin = async () => {
-    setError('');
-    setErrorCode('');
-    setBusy(true);
-    try {
-      const res = await loginWithGoogle();
-      if (!res.user) {
-        setError(res.error ?? 'লগইন করা যায়নি');
-        setErrorCode(res.code ?? '');
-        return;
-      }
-      navigate(getRedirectPath(res.user.role), { replace: true });
-    } finally {
-      setBusy(false);
-    }
-  };
-
   return (
     <div className="min-h-screen flex flex-col bg-neutral-50 text-neutral-900 pt-14 sm:pt-16">
       <header className="fixed top-0 inset-x-0 z-30 h-14 sm:h-16 bg-white border-b border-neutral-200">
@@ -90,39 +73,6 @@ export function LoginPage() {
             <h1 className="text-2xl font-bold tracking-tight text-neutral-900">
               স্বপ্ন সুপার শপ
             </h1>
-          </div>
-
-          <button
-            type="button"
-            disabled={busy}
-            onClick={handleGoogleLogin}
-            className="w-full flex items-center justify-center gap-2.5 py-2.5 px-4 rounded-lg border border-neutral-300 bg-white hover:bg-neutral-50 text-neutral-900 text-sm font-semibold transition-colors cursor-pointer disabled:opacity-60"
-          >
-            <svg viewBox="0 0 24 24" className="w-4 h-4 shrink-0" aria-hidden="true">
-              <path
-                fill="#4285F4"
-                d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17z"
-              />
-              <path
-                fill="#34A853"
-                d="M12 24c3.3 0 6.08-1.09 8.1-2.96l-3.88-3.05c-1.1.74-2.5 1.18-4.22 1.18-3.24 0-5.99-2.19-6.97-5.13H1.02v3.14C3.05 21.2 7.21 24 12 24z"
-              />
-              <path
-                fill="#FBBC05"
-                d="M5.03 14.04A7.18 7.18 0 0 1 4.65 12c0-.71.13-1.4.38-2.04V6.82H1.02A11.98 11.98 0 0 0 0 12c0 1.93.46 3.76 1.02 5.18l4.01-3.14z"
-              />
-              <path
-                fill="#EA4335"
-                d="M12 4.83c1.8 0 3.41.62 4.68 1.83l3.51-3.51C18.07 1.19 15.3 0 12 0 7.21 0 3.05 2.8 1.02 6.82l4.01 3.14c.98-2.94 3.73-5.13 6.97-5.13z"
-              />
-            </svg>
-            <span>Google দিয়ে লগইন</span>
-          </button>
-
-          <div className="flex items-center gap-3">
-            <div className="flex-1 h-px bg-neutral-200" />
-            <span className="text-xs text-neutral-500">অথবা</span>
-            <div className="flex-1 h-px bg-neutral-200" />
           </div>
 
           <form onSubmit={handleSubmit} className="space-y-4">
