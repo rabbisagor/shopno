@@ -1,6 +1,8 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
 import type {
   AuthUser,
+  DiscountType,
+  MemberAccount,
   OnlineOrder,
   OrderItem,
   OrderStatus,
@@ -10,14 +12,21 @@ import type {
 } from '../types';
 import { INITIAL_CATEGORIES, INITIAL_PRODUCTS } from '../data/catalog';
 
-export const SYSTEM_USERS: Array<{ username: string; password: string; name: string; role: 'super_admin' | 'cashier' }> = [
-  { username: 'admin', password: 'admin', name: 'admin', role: 'super_admin' },
-  { username: 'rabbi', password: 'rabbi', name: 'rabbi', role: 'cashier' },
+export const POINTS_PER_TAKA_REDEEM = 1000;
+
+export const INITIAL_ACCOUNTS: MemberAccount[] = [
+  { username: 'admin', password: 'admin', name: 'admin', role: 'super_admin', points: 0 },
+  { username: 'rabbi', password: 'rabbi', name: 'rabbi', role: 'cashier', points: 0 },
+  { username: 'Mitu', password: 'Mitu', name: 'মিতু ইসলাম', role: 'customer', points: 0 },
 ];
+
+// Keep exported reference for compatibility
+export const SYSTEM_USERS = INITIAL_ACCOUNTS;
 
 const STORAGE_KEYS = {
   auth: 'shwapno_auth_user',
   avatars: 'shwapno_user_avatars',
+  members: 'shwapno_members_v1',
   seeded: 'shwapno_catalog_seeded_v2',
   products: 'shwapno_products',
   categories: 'shwapno_categories',
@@ -47,11 +56,29 @@ function createId(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 }
 
+function ensureInitialAccounts(existing: MemberAccount[]): MemberAccount[] {
+  const result = [...existing];
+  for (const acc of INITIAL_ACCOUNTS) {
+    if (!result.some((m) => m.username === acc.username)) {
+      result.push(acc);
+    }
+  }
+  return result;
+}
+
 interface StoreContextValue {
   user: AuthUser | null;
   login: (username: string, password: string) => AuthUser | null;
   logout: () => void;
   updateUserProfile: (input: { name?: string; avatar?: string }) => void;
+
+  members: MemberAccount[];
+  addMember: (input: {
+    name: string;
+    username: string;
+    password: string;
+    phone?: string;
+  }) => { ok: boolean; error?: string };
 
   products: Product[];
   addProduct: (input: Omit<Product, 'id' | 'createdAt'>) => void;
@@ -75,9 +102,14 @@ interface StoreContextValue {
   createPosSale: (input: {
     items: OrderItem[];
     discount: number;
+    discountType?: DiscountType;
+    discountInputValue?: number;
+    memberUsername?: string;
+    pointsRedeemed?: number;
     paid: number;
     paymentMethod: PaymentMethod;
   }) => PosSale;
+  refundPosSale: (saleId: string, reason?: string) => boolean;
 }
 
 const StoreContext = createContext<StoreContextValue | null>(null);
@@ -89,6 +121,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [avatars, setAvatars] = useState<Record<string, string>>(() =>
     readStorage<Record<string, string>>(STORAGE_KEYS.avatars, {})
   );
+  const [members, setMembers] = useState<MemberAccount[]>(() => {
+    const stored = readStorage<MemberAccount[]>(STORAGE_KEYS.members, []);
+    const merged = ensureInitialAccounts(stored);
+    writeStorage(STORAGE_KEYS.members, merged);
+    return merged;
+  });
   const [products, setProducts] = useState<Product[]>(() => {
     const seeded = readStorage<boolean>(STORAGE_KEYS.seeded, false);
     if (!seeded) {
@@ -117,6 +155,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     writeStorage(STORAGE_KEYS.avatars, avatars);
   }, [avatars]);
+
+  useEffect(() => {
+    writeStorage(STORAGE_KEYS.members, members);
+  }, [members]);
 
   useEffect(() => {
     writeStorage(STORAGE_KEYS.products, products);
@@ -149,6 +191,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         setUser(readStorage<AuthUser | null>(STORAGE_KEYS.auth, null));
       } else if (e.key === STORAGE_KEYS.avatars) {
         setAvatars(readStorage<Record<string, string>>(STORAGE_KEYS.avatars, {}));
+      } else if (e.key === STORAGE_KEYS.members) {
+        const stored = readStorage<MemberAccount[]>(STORAGE_KEYS.members, []);
+        setMembers(ensureInitialAccounts(stored));
       }
     };
     window.addEventListener('storage', onStorage);
@@ -158,7 +203,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const login = useCallback(
     (username: string, password: string): AuthUser | null => {
       const trimmedUser = username.trim();
-      const matched = SYSTEM_USERS.find(
+      const matched = members.find(
         (u) => u.username === trimmedUser && u.password === password
       );
       if (!matched) return null;
@@ -171,7 +216,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       setUser(authUser);
       return authUser;
     },
-    [avatars]
+    [members, avatars]
   );
 
   const logout = useCallback(() => {
@@ -182,11 +227,20 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     (input: { name?: string; avatar?: string }) => {
       setUser((prev) => {
         if (!prev) return prev;
+        const nextName =
+          input.name !== undefined ? input.name.trim() || prev.username : prev.name;
         const next: AuthUser = {
           ...prev,
-          ...(input.name !== undefined ? { name: input.name.trim() || prev.username } : {}),
+          name: nextName,
           ...(input.avatar !== undefined ? { avatar: input.avatar || undefined } : {}),
         };
+        if (input.name !== undefined) {
+          setMembers((prevMembers) =>
+            prevMembers.map((m) =>
+              m.username === prev.username ? { ...m, name: nextName } : m
+            )
+          );
+        }
         if (input.avatar !== undefined) {
           setAvatars((prevAvatars) => {
             const copy = { ...prevAvatars };
@@ -202,6 +256,31 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       });
     },
     []
+  );
+
+  const addMember = useCallback(
+    (input: { name: string; username: string; password: string; phone?: string }) => {
+      const name = input.name.trim();
+      const username = input.username.trim();
+      const password = input.password;
+      if (!name || !username || !password) {
+        return { ok: false, error: 'সকল তথ্য পূরণ করুন' };
+      }
+      if (members.some((m) => m.username.toLowerCase() === username.toLowerCase())) {
+        return { ok: false, error: 'এই ইউজারনেম ইতিমধ্যে আছে' };
+      }
+      const next: MemberAccount = {
+        username,
+        password,
+        name,
+        role: 'customer',
+        points: 0,
+        phone: input.phone?.trim() || undefined,
+      };
+      setMembers((prev) => [...prev, next]);
+      return { ok: true };
+    },
+    [members]
   );
 
   const addCategory = useCallback(
@@ -258,6 +337,16 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     );
   }, []);
 
+  const restoreStock = useCallback((items: OrderItem[]) => {
+    setProducts((prev) =>
+      prev.map((product) => {
+        const returned = items.find((i) => i.productId === product.id);
+        if (!returned) return product;
+        return { ...product, stock: product.stock + returned.quantity };
+      })
+    );
+  }, []);
+
   const createOnlineOrder = useCallback(
     (input: {
       customerName: string;
@@ -296,14 +385,46 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     (input: {
       items: OrderItem[];
       discount: number;
+      discountType?: DiscountType;
+      discountInputValue?: number;
+      memberUsername?: string;
+      pointsRedeemed?: number;
       paid: number;
       paymentMethod: PaymentMethod;
     }): PosSale => {
       const subtotal = input.items.reduce((sum, item) => sum + item.total, 0);
       const discount = Math.max(0, Math.min(subtotal, input.discount));
-      const total = Math.max(0, subtotal - discount);
+      const afterDiscount = Math.max(0, subtotal - discount);
+
+      const member = input.memberUsername
+        ? members.find((m) => m.username === input.memberUsername)
+        : undefined;
+
+      // Points redemption: 1000 points = ৳1
+      let pointsRedeemed = 0;
+      let pointsDiscount = 0;
+      if (member && input.pointsRedeemed && input.pointsRedeemed > 0) {
+        const maxRedeemByBalance =
+          Math.floor(member.points / POINTS_PER_TAKA_REDEEM) * POINTS_PER_TAKA_REDEEM;
+        const maxRedeemByTotal =
+          Math.floor(afterDiscount) * POINTS_PER_TAKA_REDEEM;
+        const requested =
+          Math.floor(input.pointsRedeemed / POINTS_PER_TAKA_REDEEM) *
+          POINTS_PER_TAKA_REDEEM;
+        pointsRedeemed = Math.max(
+          0,
+          Math.min(requested, maxRedeemByBalance, maxRedeemByTotal)
+        );
+        pointsDiscount = pointsRedeemed / POINTS_PER_TAKA_REDEEM;
+      }
+
+      const total = Math.max(0, afterDiscount - pointsDiscount);
       const paid = Math.max(0, input.paid);
       const change = Math.max(0, paid - total);
+
+      // Earn rule: ৳1 spent = 1 point
+      const pointsEarned = member ? Math.floor(total) : 0;
+
       const nextNum = 2001 + sales.length;
       const sale: PosSale = {
         id: createId('inv'),
@@ -312,17 +433,76 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         items: input.items,
         subtotal,
         discount,
+        discountType: input.discountType ?? 'amount',
+        discountInputValue: input.discountInputValue ?? discount,
+        memberUsername: member?.username,
+        memberName: member?.name,
+        pointsEarned: member ? pointsEarned : undefined,
+        pointsRedeemed: pointsRedeemed > 0 ? pointsRedeemed : undefined,
+        pointsDiscount: pointsDiscount > 0 ? pointsDiscount : undefined,
         total,
         paid,
         change,
         paymentMethod: input.paymentMethod,
         createdAt: new Date().toISOString(),
       };
+
       setSales((prev) => [sale, ...prev]);
       deductStock(input.items);
+
+      if (member) {
+        setMembers((prev) =>
+          prev.map((m) =>
+            m.username === member.username
+              ? {
+                  ...m,
+                  points: Math.max(0, m.points - pointsRedeemed + pointsEarned),
+                }
+              : m
+          )
+        );
+      }
+
       return sale;
     },
-    [sales.length, user?.username, deductStock]
+    [sales.length, user?.username, members, deductStock]
+  );
+
+  const refundPosSale = useCallback(
+    (saleId: string, reason?: string): boolean => {
+      const target = sales.find((s) => s.id === saleId);
+      if (!target || target.refunded) return false;
+
+      setSales((prev) =>
+        prev.map((sale) =>
+          sale.id === saleId
+            ? {
+                ...sale,
+                refunded: true,
+                refundedAt: new Date().toISOString(),
+                refundReason: reason?.trim() || undefined,
+              }
+            : sale
+        )
+      );
+
+      restoreStock(target.items);
+
+      if (target.memberUsername) {
+        const earned = target.pointsEarned ?? 0;
+        const redeemed = target.pointsRedeemed ?? 0;
+        setMembers((prev) =>
+          prev.map((m) =>
+            m.username === target.memberUsername
+              ? { ...m, points: Math.max(0, m.points - earned + redeemed) }
+              : m
+          )
+        );
+      }
+
+      return true;
+    },
+    [sales, restoreStock]
   );
 
   return (
@@ -332,6 +512,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         login,
         logout,
         updateUserProfile,
+        members,
+        addMember,
         products,
         addProduct,
         updateProduct,
@@ -344,6 +526,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         updateOrderStatus,
         sales,
         createPosSale,
+        refundPosSale,
       }}
     >
       {children}

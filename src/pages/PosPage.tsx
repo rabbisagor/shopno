@@ -2,18 +2,26 @@ import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
+  Camera,
   LayoutDashboard,
   Minus,
   Plus,
   Receipt,
+  RotateCcw,
   ScanBarcode,
-  Search,
   Store,
   Trash2,
+  UserCheck,
   X,
 } from 'lucide-react';
-import { useStore } from '../context/StoreContext';
-import type { CartItem, PaymentMethod, PosSale, Product } from '../types';
+import { POINTS_PER_TAKA_REDEEM, useStore } from '../context/StoreContext';
+import type {
+  CartItem,
+  DiscountType,
+  PaymentMethod,
+  PosSale,
+  Product,
+} from '../types';
 import {
   formatBnDateTime,
   formatTaka,
@@ -36,7 +44,7 @@ interface WindowWithBarcodeDetector extends Window {
 }
 
 export function PosPage() {
-  const { user, products, sales, createPosSale } = useStore();
+  const { user, members, products, sales, createPosSale, refundPosSale } = useStore();
   const [searchParams, setSearchParams] = useSearchParams();
   const goBack = useSafeBack('/');
 
@@ -46,24 +54,35 @@ export function PosPage() {
     setSearchParams(next === 'billing' ? {} : { tab: next }, { replace: false });
   };
 
-  const inputRef = useRef<HTMLInputElement | null>(null);
+  const barcodeInputRef = useRef<HTMLInputElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const scanTimerRef = useRef<number | null>(null);
 
-  const [query, setQuery] = useState('');
+  const [scanValue, setScanValue] = useState('');
   const [scannerOpen, setScannerOpen] = useState(false);
   const [scannerError, setScannerError] = useState('');
-  const [scanMessage, setScanMessage] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [scanMessage, setScanMessage] = useState<{ type: 'ok' | 'err'; text: string } | null>(
+    null
+  );
 
+  // Membership state
+  const [selectedMemberUsername, setSelectedMemberUsername] = useState('');
+  const [redeemPointsInput, setRedeemPointsInput] = useState('');
+
+  // Billing & Discount state
   const [billItems, setBillItems] = useState<CartItem[]>([]);
+  const [discountType, setDiscountType] = useState<DiscountType>('amount');
   const [discountInput, setDiscountInput] = useState('');
   const [paidInput, setPaidInput] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash');
   const [billError, setBillError] = useState('');
   const [receiptSale, setReceiptSale] = useState<PosSale | null>(null);
 
-  // Stop camera stream helper
+  // Refund modal state
+  const [refundTarget, setRefundTarget] = useState<PosSale | null>(null);
+  const [refundReason, setRefundReason] = useState('');
+
   const stopCamera = () => {
     if (scanTimerRef.current !== null) {
       window.clearInterval(scanTimerRef.current);
@@ -81,8 +100,28 @@ export function PosPage() {
     };
   }, []);
 
+  // Auto-focus barcode box whenever returning to billing tab
+  useEffect(() => {
+    if (tab === 'billing' && !scannerOpen && !receiptSale && !refundTarget) {
+      barcodeInputRef.current?.focus();
+    }
+  }, [tab, scannerOpen, receiptSale, refundTarget]);
+
+  const customerMembers = useMemo(
+    () => members.filter((m) => m.role === 'customer'),
+    [members]
+  );
+
+  const selectedMember = useMemo(
+    () =>
+      selectedMemberUsername
+        ? members.find((m) => m.username === selectedMemberUsername) ?? null
+        : null,
+    [members, selectedMemberUsername]
+  );
+
   const suggestions = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = scanValue.trim().toLowerCase();
     if (!q) return [];
     return products
       .filter(
@@ -92,7 +131,7 @@ export function PosPage() {
           (p.brand ?? '').toLowerCase().includes(q)
       )
       .slice(0, 8);
-  }, [products, query]);
+  }, [products, scanValue]);
 
   const billCount = useMemo(
     () => billItems.reduce((sum, i) => sum + i.quantity, 0),
@@ -108,10 +147,35 @@ export function PosPage() {
     return <Navigate to="/login" replace />;
   }
 
-  const discount = Math.max(0, Math.min(subtotal, Number(discountInput) || 0));
-  const total = Math.max(0, subtotal - discount);
+  const rawDiscountNum = Math.max(0, Number(discountInput) || 0);
+  const discount =
+    discountType === 'percent'
+      ? Math.min(subtotal, Math.round(((subtotal * Math.min(100, rawDiscountNum)) / 100) * 100) / 100)
+      : Math.min(subtotal, rawDiscountNum);
+
+  const afterDiscount = Math.max(0, subtotal - discount);
+
+  // Membership points redemption calculation: 1000 points = ৳1
+  const maxRedeemablePoints = selectedMember
+    ? Math.min(
+        Math.floor(selectedMember.points / POINTS_PER_TAKA_REDEEM) * POINTS_PER_TAKA_REDEEM,
+        Math.floor(afterDiscount) * POINTS_PER_TAKA_REDEEM
+      )
+    : 0;
+  const requestedPoints = Math.max(0, Number(redeemPointsInput) || 0);
+  const pointsRedeemed =
+    selectedMember && requestedPoints > 0
+      ? Math.min(
+          maxRedeemablePoints,
+          Math.floor(requestedPoints / POINTS_PER_TAKA_REDEEM) * POINTS_PER_TAKA_REDEEM
+        )
+      : 0;
+  const pointsDiscount = pointsRedeemed / POINTS_PER_TAKA_REDEEM;
+
+  const total = Math.max(0, afterDiscount - pointsDiscount);
   const paid = paidInput === '' ? total : Math.max(0, Number(paidInput) || 0);
   const change = Math.max(0, paid - total);
+  const earnedPointsPreview = selectedMember ? Math.floor(total) : 0;
 
   const addItem = (product: Product): boolean => {
     const live = products.find((p) => p.id === product.id) ?? product;
@@ -154,16 +218,18 @@ export function PosPage() {
     const match = exactCode ?? exactName ?? partial;
     if (!match) {
       setScanMessage({ type: 'err', text: 'পণ্য পাওয়া যায়নি' });
+      setScanValue('');
+      barcodeInputRef.current?.focus();
       return;
     }
     addItem(match);
-    setQuery('');
-    inputRef.current?.focus();
+    setScanValue('');
+    barcodeInputRef.current?.focus();
   };
 
-  const handleManualSubmit = (e: FormEvent) => {
+  const handleScanSubmit = (e: FormEvent) => {
     e.preventDefault();
-    handleLookupAndAdd(query);
+    handleLookupAndAdd(scanValue);
   };
 
   const openScanner = async () => {
@@ -189,7 +255,7 @@ export function PosPage() {
 
       const Detector = (window as WindowWithBarcodeDetector).BarcodeDetector;
       if (!Detector) {
-        setScannerError('এই ব্রাউজারে সরাসরি বারকোড ডিটেক্টর নেই — ম্যানুয়ালি কোড লিখুন');
+        setScannerError('ক্যামেরা ডিটেক্টর সাপোর্ট নেই — বারকোড বক্সে স্ক্যান বা কোড লিখুন');
         return;
       }
 
@@ -209,7 +275,7 @@ export function PosPage() {
             handleLookupAndAdd(raw);
           }
         } catch {
-          // ignore transient frame errors
+          // ignore transient frames
         }
       }, 350);
     } catch {
@@ -221,6 +287,7 @@ export function PosPage() {
     stopCamera();
     setScannerOpen(false);
     setScannerError('');
+    barcodeInputRef.current?.focus();
   };
 
   const updateQty = (productId: string, delta: number) => {
@@ -263,15 +330,29 @@ export function PosPage() {
         total: item.product.price * item.quantity,
       })),
       discount,
+      discountType,
+      discountInputValue: rawDiscountNum,
+      memberUsername: selectedMember?.username,
+      pointsRedeemed,
       paid,
       paymentMethod,
     });
     setBillItems([]);
     setDiscountInput('');
+    setDiscountType('amount');
     setPaidInput('');
+    setRedeemPointsInput('');
+    setSelectedMemberUsername('');
     setPaymentMethod('cash');
     setScanMessage(null);
     setReceiptSale(sale);
+  };
+
+  const confirmRefund = () => {
+    if (!refundTarget) return;
+    refundPosSale(refundTarget.id, refundReason);
+    setRefundTarget(null);
+    setRefundReason('');
   };
 
   const tabSwitcher = (fullWidth = false) => (
@@ -357,93 +438,175 @@ export function PosPage() {
       {/* Main */}
       {tab === 'billing' ? (
         <main className="flex-1 max-w-5xl w-full mx-auto p-4 sm:p-6">
-          <div className="grid grid-cols-1 lg:grid-cols-[1fr_400px] gap-5 items-start">
-            {/* Barcode Scan + Manual Input ONLY (no product grid shown) */}
-            <section className="bg-white border border-neutral-200 rounded-xl p-4 sm:p-6 space-y-4">
-              <div className="flex flex-col sm:flex-row gap-3">
-                <button
-                  type="button"
-                  onClick={openScanner}
-                  className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-lg bg-[#DC0015] hover:bg-[#B80012] text-white text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          <div className="grid grid-cols-1 lg:grid-cols-[1fr_410px] gap-5 items-start">
+            {/* Left column: Barcode scan box + Membership selector */}
+            <div className="space-y-4">
+              {/* Dedicated Barcode Scan / Manual Input Box */}
+              <section className="bg-white border border-neutral-200 rounded-xl p-4 sm:p-5 space-y-3.5">
+                <label
+                  htmlFor="pos-barcode-box"
+                  className="block text-sm font-semibold text-neutral-900"
                 >
-                  <ScanBarcode className="w-5 h-5" />
-                  <span>বারকোড স্ক্যান</span>
-                </button>
+                  বারকোড স্ক্যান বক্স
+                </label>
 
-                <form onSubmit={handleManualSubmit} className="relative flex-1 flex gap-2">
+                <form onSubmit={handleScanSubmit} className="flex flex-col sm:flex-row gap-2.5">
                   <div className="relative flex-1 min-w-0">
-                    <Search className="w-4 h-4 text-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <ScanBarcode className="w-5 h-5 text-[#DC0015] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <input
-                      ref={inputRef}
+                      id="pos-barcode-box"
+                      ref={barcodeInputRef}
                       type="text"
                       autoFocus
-                      value={query}
-                      onChange={(e) => setQuery(e.target.value)}
-                      placeholder="কোড বা নাম লিখুন..."
-                      className="w-full pl-10 pr-3.5 py-3 text-sm rounded-lg border border-neutral-300 bg-white focus:outline-none focus:ring-2 focus:ring-[#DC0015]/20 focus:border-[#DC0015]"
+                      autoComplete="off"
+                      value={scanValue}
+                      onChange={(e) => setScanValue(e.target.value)}
+                      placeholder="স্ক্যান করুন বা কোড/নাম লিখুন..."
+                      className="w-full pl-11 pr-3.5 py-3 text-sm rounded-lg border-2 border-neutral-300 bg-white focus:outline-none focus:border-[#DC0015]"
                     />
                   </div>
-                  <button
-                    type="submit"
-                    className="px-4 py-3 rounded-lg bg-neutral-900 hover:bg-neutral-800 text-white text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                  >
-                    যোগ
-                  </button>
+                  <div className="flex gap-2 shrink-0">
+                    <button
+                      type="submit"
+                      className="flex-1 sm:flex-none px-4 py-3 rounded-lg bg-neutral-900 hover:bg-neutral-800 text-white text-sm font-medium transition-colors whitespace-nowrap cursor-pointer"
+                    >
+                      যোগ
+                    </button>
+                    <button
+                      type="button"
+                      onClick={openScanner}
+                      className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-4 py-3 rounded-lg bg-[#DC0015] hover:bg-[#B80012] text-white text-sm font-medium transition-colors whitespace-nowrap cursor-pointer"
+                    >
+                      <Camera className="w-4 h-4" />
+                      <span>ক্যামেরা</span>
+                    </button>
+                  </div>
                 </form>
-              </div>
 
-              {scanMessage && (
-                <div
-                  className={`text-sm px-3.5 py-2.5 rounded-lg border ${
-                    scanMessage.type === 'ok'
-                      ? 'bg-green-50 border-green-200 text-green-800'
-                      : 'bg-red-50 border-red-200 text-[#DC0015]'
-                  }`}
+                {scanMessage && (
+                  <div
+                    className={`text-sm px-3.5 py-2 rounded-lg border ${
+                      scanMessage.type === 'ok'
+                        ? 'bg-green-50 border-green-200 text-green-800'
+                        : 'bg-red-50 border-red-200 text-[#DC0015]'
+                    }`}
+                  >
+                    {scanMessage.text}
+                  </div>
+                )}
+
+                {scanValue.trim() !== '' && (
+                  <div className="border border-neutral-200 rounded-lg divide-y divide-neutral-100 overflow-hidden">
+                    {suggestions.length === 0 ? (
+                      <div className="px-4 py-3 text-sm text-neutral-500">
+                        পণ্য পাওয়া যায়নি
+                      </div>
+                    ) : (
+                      suggestions.map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => {
+                            addItem(item);
+                            setScanValue('');
+                            barcodeInputRef.current?.focus();
+                          }}
+                          className="w-full px-4 py-3 text-left flex items-center justify-between gap-3 hover:bg-neutral-50 transition-colors cursor-pointer"
+                        >
+                          <div className="min-w-0">
+                            <div className="text-sm font-semibold text-neutral-900 truncate">
+                              {item.name}
+                            </div>
+                            <div className="text-xs text-neutral-500 tabular-nums">
+                              {item.code ? `কোড: ${toBnNumber(item.code)}` : ''}
+                              {item.code ? ' · ' : ''}
+                              স্টক: {toBnNumber(item.stock)}
+                            </div>
+                          </div>
+                          <div className="text-sm font-bold text-[#DC0015] tabular-nums shrink-0">
+                            {formatTaka(item.price)}
+                          </div>
+                        </button>
+                      ))
+                    )}
+                  </div>
+                )}
+              </section>
+
+              {/* Membership Section */}
+              <section className="bg-white border border-neutral-200 rounded-xl p-4 sm:p-5 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="pos-member-select"
+                    className="inline-flex items-center gap-2 text-sm font-semibold text-neutral-900"
+                  >
+                    <UserCheck className="w-4 h-4 text-neutral-500" />
+                    <span>মেম্বারশিপ</span>
+                  </label>
+                  <span className="text-xs text-neutral-500 tabular-nums">
+                    {toBnNumber(POINTS_PER_TAKA_REDEEM)} পয়েন্ট = ৳১
+                  </span>
+                </div>
+
+                <select
+                  id="pos-member-select"
+                  value={selectedMemberUsername}
+                  onChange={(e) => {
+                    setSelectedMemberUsername(e.target.value);
+                    setRedeemPointsInput('');
+                  }}
+                  className="w-full px-3.5 py-2.5 text-sm rounded-lg border border-neutral-300 bg-white focus:outline-none focus:border-[#DC0015]"
                 >
-                  {scanMessage.text}
-                </div>
-              )}
+                  <option value="">সাধারণ ক্রেতা</option>
+                  {customerMembers.map((m) => (
+                    <option key={m.username} value={m.username}>
+                      {m.name} ({m.username}) — {toBnNumber(m.points)} পয়েন্ট
+                    </option>
+                  ))}
+                </select>
 
-              {/* Live lookup suggestions only when typing */}
-              {query.trim() !== '' && (
-                <div className="border border-neutral-200 rounded-lg divide-y divide-neutral-100 overflow-hidden">
-                  {suggestions.length === 0 ? (
-                    <div className="px-4 py-3 text-sm text-neutral-500">
-                      পণ্য পাওয়া যায়নি
+                {selectedMember && (
+                  <div className="pt-2 border-t border-neutral-100 space-y-3 text-sm">
+                    <div className="flex items-center justify-between gap-4">
+                      <span className="text-neutral-600">মোট পয়েন্ট</span>
+                      <span className="font-semibold text-neutral-900 tabular-nums">
+                        {toBnNumber(selectedMember.points)} (
+                        {formatTaka(selectedMember.points / POINTS_PER_TAKA_REDEEM)})
+                      </span>
                     </div>
-                  ) : (
-                    suggestions.map((item) => (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => {
-                          addItem(item);
-                          setQuery('');
-                          inputRef.current?.focus();
-                        }}
-                        className="w-full px-4 py-3 text-left flex items-center justify-between gap-3 hover:bg-neutral-50 transition-colors cursor-pointer"
-                      >
-                        <div className="min-w-0">
-                          <div className="text-sm font-semibold text-neutral-900 truncate">
-                            {item.name}
-                          </div>
-                          <div className="text-xs text-neutral-500 tabular-nums">
-                            {item.code ? `কোড: ${toBnNumber(item.code)}` : ''}
-                            {item.code ? ' · ' : ''}
-                            স্টক: {toBnNumber(item.stock)}
-                          </div>
-                        </div>
-                        <div className="text-sm font-bold text-[#DC0015] tabular-nums shrink-0">
-                          {formatTaka(item.price)}
-                        </div>
-                      </button>
-                    ))
-                  )}
-                </div>
-              )}
-            </section>
 
-            {/* Bill Summary */}
+                    {maxRedeemablePoints >= POINTS_PER_TAKA_REDEEM && (
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="number"
+                          min="0"
+                          step={POINTS_PER_TAKA_REDEEM}
+                          max={maxRedeemablePoints}
+                          value={redeemPointsInput}
+                          onChange={(e) => setRedeemPointsInput(e.target.value)}
+                          placeholder="পয়েন্ট ব্যবহার"
+                          className="flex-1 px-3 py-2 text-sm rounded-lg border border-neutral-300 bg-white tabular-nums focus:outline-none focus:border-[#DC0015]"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setRedeemPointsInput(String(maxRedeemablePoints))}
+                          className="px-3 py-2 rounded-lg border border-neutral-300 hover:bg-neutral-50 text-xs font-medium text-neutral-800 whitespace-nowrap cursor-pointer"
+                        >
+                          সর্বোচ্চ
+                        </button>
+                      </div>
+                    )}
+
+                    <div className="flex items-center justify-between gap-4 text-xs text-green-700 font-medium">
+                      <span>এই বিলে অর্জিত পয়েন্ট</span>
+                      <span className="tabular-nums">+{toBnNumber(earnedPointsPreview)}</span>
+                    </div>
+                  </div>
+                )}
+              </section>
+            </div>
+
+            {/* Right column: Bill Summary */}
             <section className="bg-white border border-neutral-200 rounded-xl overflow-hidden flex flex-col">
               <div className="h-14 px-4 flex items-center justify-between border-b border-neutral-200 shrink-0">
                 <h2 className="text-base font-bold text-neutral-900">
@@ -455,7 +618,9 @@ export function PosPage() {
                     onClick={() => {
                       setBillItems([]);
                       setDiscountInput('');
+                      setDiscountType('amount');
                       setPaidInput('');
+                      setRedeemPointsInput('');
                       setBillError('');
                       setScanMessage(null);
                     }}
@@ -467,12 +632,12 @@ export function PosPage() {
               </div>
 
               {billItems.length === 0 ? (
-                <div className="py-12 px-4 flex flex-col items-center justify-center text-center text-neutral-400">
+                <div className="py-10 px-4 flex flex-col items-center justify-center text-center text-neutral-400">
                   <Receipt className="w-9 h-9 stroke-[1.5] mb-2" />
                   <p className="text-sm">কোনো পণ্য নেই</p>
                 </div>
               ) : (
-                <div className="max-h-[42vh] overflow-y-auto divide-y divide-neutral-100 px-4">
+                <div className="max-h-[40vh] overflow-y-auto divide-y divide-neutral-100 px-4">
                   {billItems.map((item) => (
                     <div
                       key={item.product.id}
@@ -524,19 +689,48 @@ export function PosPage() {
               )}
 
               <div className="border-t border-neutral-200 p-4 space-y-3 bg-neutral-50 shrink-0">
-                <div className="grid grid-cols-2 gap-2.5">
-                  <div>
-                    <label className="block text-xs text-neutral-600 mb-1">ছাড় (৳)</label>
-                    <input
-                      type="number"
-                      min="0"
-                      step="any"
-                      value={discountInput}
-                      onChange={(e) => setDiscountInput(e.target.value)}
-                      placeholder="০"
-                      className="w-full px-3 py-2 text-sm rounded-lg border border-neutral-300 bg-white tabular-nums focus:outline-none focus:border-[#DC0015]"
-                    />
+                {/* Discount with ৳ / % toggle */}
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-xs text-neutral-600">ছাড় / ডিসকাউন্ট</label>
+                    <div className="inline-flex rounded-md border border-neutral-300 bg-white overflow-hidden">
+                      <button
+                        type="button"
+                        onClick={() => setDiscountType('amount')}
+                        className={`px-2.5 py-0.5 text-xs font-medium cursor-pointer ${
+                          discountType === 'amount'
+                            ? 'bg-neutral-900 text-white'
+                            : 'text-neutral-600 hover:bg-neutral-50'
+                        }`}
+                      >
+                        ৳
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDiscountType('percent')}
+                        className={`px-2.5 py-0.5 text-xs font-medium cursor-pointer ${
+                          discountType === 'percent'
+                            ? 'bg-neutral-900 text-white'
+                            : 'text-neutral-600 hover:bg-neutral-50'
+                        }`}
+                      >
+                        %
+                      </button>
+                    </div>
                   </div>
+                  <input
+                    type="number"
+                    min="0"
+                    max={discountType === 'percent' ? 100 : undefined}
+                    step="any"
+                    value={discountInput}
+                    onChange={(e) => setDiscountInput(e.target.value)}
+                    placeholder={discountType === 'percent' ? '০%' : '০'}
+                    className="w-full px-3 py-2 text-sm rounded-lg border border-neutral-300 bg-white tabular-nums focus:outline-none focus:border-[#DC0015]"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5">
                   <div>
                     <label className="block text-xs text-neutral-600 mb-1">পেমেন্ট</label>
                     <select
@@ -550,21 +744,20 @@ export function PosPage() {
                       <option value="card">কার্ড</option>
                     </select>
                   </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs text-neutral-600 mb-1">
-                    প্রাপ্ত টাকা (৳)
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="any"
-                    value={paidInput}
-                    onChange={(e) => setPaidInput(e.target.value)}
-                    placeholder={String(total)}
-                    className="w-full px-3 py-2 text-sm rounded-lg border border-neutral-300 bg-white tabular-nums focus:outline-none focus:border-[#DC0015]"
-                  />
+                  <div>
+                    <label className="block text-xs text-neutral-600 mb-1">
+                      প্রাপ্ত টাকা (৳)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="any"
+                      value={paidInput}
+                      onChange={(e) => setPaidInput(e.target.value)}
+                      placeholder={String(total)}
+                      className="w-full px-3 py-2 text-sm rounded-lg border border-neutral-300 bg-white tabular-nums focus:outline-none focus:border-[#DC0015]"
+                    />
+                  </div>
                 </div>
 
                 <div className="space-y-1 text-sm pt-1">
@@ -572,7 +765,24 @@ export function PosPage() {
                     <span>উপ-মোট</span>
                     <span className="tabular-nums">{formatTaka(subtotal)}</span>
                   </div>
-                  <div className="flex justify-between text-lg font-bold text-neutral-900">
+                  {discount > 0 && (
+                    <div className="flex justify-between text-neutral-600">
+                      <span>
+                        ছাড়
+                        {discountType === 'percent' && rawDiscountNum > 0
+                          ? ` (${toBnNumber(rawDiscountNum)}%)`
+                          : ''}
+                      </span>
+                      <span className="tabular-nums">-{formatTaka(discount)}</span>
+                    </div>
+                  )}
+                  {pointsDiscount > 0 && (
+                    <div className="flex justify-between text-green-700">
+                      <span>পয়েন্ট ছাড় ({toBnNumber(pointsRedeemed)})</span>
+                      <span className="tabular-nums">-{formatTaka(pointsDiscount)}</span>
+                    </div>
+                  )}
+                  <div className="flex justify-between text-lg font-bold text-neutral-900 pt-1 border-t border-neutral-200">
                     <span>সর্বমোট</span>
                     <span className="tabular-nums">{formatTaka(total)}</span>
                   </div>
@@ -608,9 +818,10 @@ export function PosPage() {
                   <thead className="bg-neutral-50 border-b border-neutral-200 text-neutral-600">
                     <tr>
                       <th className="text-left font-medium px-4 py-3">ইনভয়েস</th>
+                      <th className="text-left font-medium px-4 py-3">মেম্বার</th>
                       <th className="text-left font-medium px-4 py-3">পেমেন্ট</th>
                       <th className="text-right font-medium px-4 py-3">সর্বমোট</th>
-                      <th className="text-right font-medium px-4 py-3">রশিদ</th>
+                      <th className="text-right font-medium px-4 py-3">অ্যাকশন</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-neutral-100">
@@ -625,19 +836,53 @@ export function PosPage() {
                           </div>
                         </td>
                         <td className="px-4 py-3 whitespace-nowrap text-neutral-700">
-                          {getPaymentMethodLabel(sale.paymentMethod)}
+                          {sale.memberName ? (
+                            <div>
+                              <div>{sale.memberName}</div>
+                              <div className="text-xs text-green-700 tabular-nums">
+                                +{toBnNumber(sale.pointsEarned ?? 0)} পয়েন্ট
+                              </div>
+                            </div>
+                          ) : (
+                            <span className="text-neutral-400">-</span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 whitespace-nowrap text-neutral-700">
+                          <div>{getPaymentMethodLabel(sale.paymentMethod)}</div>
+                          {sale.refunded && (
+                            <div className="text-xs font-medium text-[#DC0015]">
+                              রিফান্ডকৃত
+                            </div>
+                          )}
                         </td>
                         <td className="px-4 py-3 text-right font-medium tabular-nums whitespace-nowrap">
-                          {formatTaka(sale.total)}
+                          <span className={sale.refunded ? 'line-through text-neutral-400' : ''}>
+                            {formatTaka(sale.total)}
+                          </span>
                         </td>
                         <td className="px-4 py-3 text-right whitespace-nowrap">
-                          <button
-                            type="button"
-                            onClick={() => setReceiptSale(sale)}
-                            className="px-3 py-1.5 text-xs font-medium rounded-lg border border-neutral-300 hover:bg-neutral-50 cursor-pointer"
-                          >
-                            দেখুন
-                          </button>
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setReceiptSale(sale)}
+                              className="px-3 py-1.5 text-xs font-medium rounded-lg border border-neutral-300 hover:bg-neutral-50 cursor-pointer"
+                            >
+                              রশিদ
+                            </button>
+                            {!sale.refunded && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setRefundTarget(sale);
+                                  setRefundReason('');
+                                }}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-red-200 text-[#DC0015] hover:bg-red-50 cursor-pointer"
+                              >
+                                <RotateCcw className="w-3.5 h-3.5" />
+                                <span>রিফান্ড</span>
+                              </button>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     ))}
@@ -683,6 +928,57 @@ export function PosPage() {
                 className="w-full py-2.5 rounded-lg border border-neutral-300 text-sm font-medium text-neutral-800 hover:bg-neutral-50 cursor-pointer"
               >
                 বন্ধ করুন
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Refund Confirmation Modal */}
+      {refundTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-sm bg-white rounded-xl border border-neutral-200 p-5 space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-bold text-neutral-900">রিফান্ড নিশ্চিত করুন</h2>
+              <button
+                type="button"
+                onClick={() => setRefundTarget(null)}
+                aria-label="বন্ধ করুন"
+                className="p-1 text-neutral-500 hover:text-neutral-900 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="text-sm text-neutral-700 space-y-1">
+              <div className="tabular-nums">ইনভয়েস: #{toBnNumber(refundTarget.invoiceNo)}</div>
+              <div className="font-bold text-[#DC0015] tabular-nums">
+                ফেরত মূল্য: {formatTaka(refundTarget.total)}
+              </div>
+            </div>
+            <div>
+              <label className="block text-xs text-neutral-600 mb-1">কারণ (ঐচ্ছিক)</label>
+              <input
+                type="text"
+                value={refundReason}
+                onChange={(e) => setRefundReason(e.target.value)}
+                placeholder="রিফান্ডের কারণ"
+                className="w-full px-3 py-2 text-sm rounded-lg border border-neutral-300 focus:outline-none focus:border-[#DC0015]"
+              />
+            </div>
+            <div className="flex gap-2.5">
+              <button
+                type="button"
+                onClick={confirmRefund}
+                className="flex-1 py-2.5 rounded-lg bg-[#DC0015] hover:bg-[#B80012] text-white text-sm font-semibold cursor-pointer"
+              >
+                রিফান্ড করুন
+              </button>
+              <button
+                type="button"
+                onClick={() => setRefundTarget(null)}
+                className="py-2.5 px-4 rounded-lg border border-neutral-300 text-sm font-medium text-neutral-800 hover:bg-neutral-50 cursor-pointer"
+              >
+                বাতিল
               </button>
             </div>
           </div>

@@ -7,6 +7,15 @@ export interface AuthUser {
   avatar?: string;
 }
 
+export interface MemberAccount {
+  username: string;
+  password: string;
+  name: string;
+  role: UserRole;
+  points: number;
+  phone?: string;
+}
+
 export interface Product {
   id: string;
   name: string;
@@ -45,6 +54,7 @@ export interface OnlineOrder {
 }
 
 export type PaymentMethod = 'cash' | 'bkash' | 'nagad' | 'card';
+export type DiscountType = 'amount' | 'percent';
 
 export interface PosSale {
   id: string;
@@ -53,10 +63,20 @@ export interface PosSale {
   items: OrderItem[];
   subtotal: number;
   discount: number;
+  discountType?: DiscountType;
+  discountInputValue?: number;
+  memberUsername?: string;
+  memberName?: string;
+  pointsEarned?: number;
+  pointsRedeemed?: number;
+  pointsDiscount?: number;
   total: number;
   paid: number;
   change: number;
   paymentMethod: PaymentMethod;
+  refunded?: boolean;
+  refundedAt?: string;
+  refundReason?: string;
   createdAt: string;
 }
 

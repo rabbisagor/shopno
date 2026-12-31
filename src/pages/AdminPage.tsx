@@ -16,8 +16,9 @@ import {
   X,
   Menu,
   Upload,
+  RotateCcw,
 } from 'lucide-react';
-import { SYSTEM_USERS, useStore } from '../context/StoreContext';
+import { POINTS_PER_TAKA_REDEEM, useStore } from '../context/StoreContext';
 import type { OnlineOrder, OrderStatus, PosSale, Product } from '../types';
 import {
   compressImageFile,
@@ -52,6 +53,9 @@ export function AdminPage() {
     orders,
     updateOrderStatus,
     sales,
+    refundPosSale,
+    members,
+    addMember,
   } = useStore();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -88,8 +92,20 @@ export function AdminPage() {
   const [receiptOrder, setReceiptOrder] = useState<OnlineOrder | null>(null);
   const [receiptSale, setReceiptSale] = useState<PosSale | null>(null);
 
+  // Refund modal
+  const [refundTarget, setRefundTarget] = useState<PosSale | null>(null);
+  const [refundReason, setRefundReason] = useState('');
+
+  // Add member form
+  const [memberName, setMemberName] = useState('');
+  const [memberUsername, setMemberUsername] = useState('');
+  const [memberPassword, setMemberPassword] = useState('');
+  const [memberError, setMemberError] = useState('');
+
   const totalSalesAmount = useMemo(() => {
-    const posTotal = sales.reduce((sum, s) => sum + s.total, 0);
+    const posTotal = sales
+      .filter((s) => !s.refunded)
+      .reduce((sum, s) => sum + s.total, 0);
     const completedOrdersTotal = orders
       .filter((o) => o.status === 'completed')
       .reduce((sum, o) => sum + o.total, 0);
@@ -652,10 +668,10 @@ export function AdminPage() {
                       <thead className="bg-neutral-50 border-b border-neutral-200 text-neutral-600">
                         <tr>
                           <th className="text-left font-medium px-4 py-3">ইনভয়েস</th>
-                          <th className="text-left font-medium px-4 py-3">ক্যাশিয়ার</th>
+                          <th className="text-left font-medium px-4 py-3">মেম্বার</th>
                           <th className="text-left font-medium px-4 py-3">পেমেন্ট</th>
                           <th className="text-right font-medium px-4 py-3">সর্বমোট</th>
-                          <th className="text-right font-medium px-4 py-3">রশিদ</th>
+                          <th className="text-right font-medium px-4 py-3">অ্যাকশন</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-neutral-100">
@@ -670,22 +686,53 @@ export function AdminPage() {
                               </div>
                             </td>
                             <td className="px-4 py-3 whitespace-nowrap text-neutral-700">
-                              {sale.cashierUsername}
+                              {sale.memberName ? (
+                                <div>
+                                  <div>{sale.memberName}</div>
+                                  <div className="text-xs text-green-700 tabular-nums">
+                                    +{toBnNumber(sale.pointsEarned ?? 0)} পয়েন্ট
+                                  </div>
+                                </div>
+                              ) : (
+                                <span className="text-neutral-400">-</span>
+                              )}
                             </td>
                             <td className="px-4 py-3 whitespace-nowrap text-neutral-700">
-                              {getPaymentMethodLabel(sale.paymentMethod)}
+                              <div>{getPaymentMethodLabel(sale.paymentMethod)}</div>
+                              {sale.refunded && (
+                                <div className="text-xs font-medium text-[#DC0015]">
+                                  রিফান্ডকৃত
+                                </div>
+                              )}
                             </td>
                             <td className="px-4 py-3 text-right font-medium tabular-nums whitespace-nowrap">
-                              {formatTaka(sale.total)}
+                              <span className={sale.refunded ? 'line-through text-neutral-400' : ''}>
+                                {formatTaka(sale.total)}
+                              </span>
                             </td>
                             <td className="px-4 py-3 text-right whitespace-nowrap">
-                              <button
-                                type="button"
-                                onClick={() => setReceiptSale(sale)}
-                                className="px-3 py-1.5 text-xs font-medium rounded-lg border border-neutral-300 hover:bg-neutral-50 cursor-pointer"
-                              >
-                                দেখুন
-                              </button>
+                              <div className="inline-flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => setReceiptSale(sale)}
+                                  className="px-3 py-1.5 text-xs font-medium rounded-lg border border-neutral-300 hover:bg-neutral-50 cursor-pointer"
+                                >
+                                  দেখুন
+                                </button>
+                                {!sale.refunded && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setRefundTarget(sale);
+                                      setRefundReason('');
+                                    }}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-red-200 text-[#DC0015] hover:bg-red-50 cursor-pointer"
+                                  >
+                                    <RotateCcw className="w-3.5 h-3.5" />
+                                    <span>রিফান্ড</span>
+                                  </button>
+                                )}
+                              </div>
                             </td>
                           </tr>
                         ))}
@@ -697,25 +744,107 @@ export function AdminPage() {
             </div>
           )}
 
-          {/* Users */}
+          {/* Users & Members */}
           {tab === 'users' && (
-            <div className="bg-white border border-neutral-200 rounded-xl overflow-hidden max-w-2xl">
-              <table className="w-full text-sm">
-                <thead className="bg-neutral-50 border-b border-neutral-200 text-neutral-600">
-                  <tr>
-                    <th className="text-left font-medium px-4 py-3">ইউজারনেম</th>
-                    <th className="text-left font-medium px-4 py-3">ভূমিকা</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-neutral-100">
-                  {SYSTEM_USERS.map((u) => (
-                    <tr key={u.username}>
-                      <td className="px-4 py-3.5 font-medium text-neutral-900">{u.username}</td>
-                      <td className="px-4 py-3.5 text-neutral-600">{getRoleLabel(u.role)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+            <div className="space-y-5 max-w-3xl">
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  setMemberError('');
+                  const res = addMember({
+                    name: memberName,
+                    username: memberUsername,
+                    password: memberPassword,
+                  });
+                  if (!res.ok) {
+                    setMemberError(res.error ?? 'ত্রুটি হয়েছে');
+                    return;
+                  }
+                  setMemberName('');
+                  setMemberUsername('');
+                  setMemberPassword('');
+                }}
+                className="bg-white border border-neutral-200 rounded-xl p-4 space-y-3"
+              >
+                <div className="text-sm font-semibold text-neutral-900">নতুন মেম্বার</div>
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+                  <input
+                    type="text"
+                    required
+                    value={memberName}
+                    onChange={(e) => setMemberName(e.target.value)}
+                    placeholder="নাম"
+                    className="px-3 py-2 text-sm rounded-lg border border-neutral-300 focus:outline-none focus:border-[#DC0015]"
+                  />
+                  <input
+                    type="text"
+                    required
+                    value={memberUsername}
+                    onChange={(e) => setMemberUsername(e.target.value)}
+                    placeholder="ইউজারনেম"
+                    className="px-3 py-2 text-sm rounded-lg border border-neutral-300 focus:outline-none focus:border-[#DC0015]"
+                  />
+                  <input
+                    type="text"
+                    required
+                    value={memberPassword}
+                    onChange={(e) => setMemberPassword(e.target.value)}
+                    placeholder="পাসওয়ার্ড"
+                    className="px-3 py-2 text-sm rounded-lg border border-neutral-300 focus:outline-none focus:border-[#DC0015]"
+                  />
+                  <button
+                    type="submit"
+                    className="px-4 py-2 rounded-lg bg-[#DC0015] hover:bg-[#B80012] text-white text-sm font-medium cursor-pointer whitespace-nowrap"
+                  >
+                    যোগ করুন
+                  </button>
+                </div>
+                {memberError && <p className="text-xs text-[#DC0015]">{memberError}</p>}
+              </form>
+
+              <div className="bg-white border border-neutral-200 rounded-xl overflow-hidden">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead className="bg-neutral-50 border-b border-neutral-200 text-neutral-600">
+                      <tr>
+                        <th className="text-left font-medium px-4 py-3">নাম</th>
+                        <th className="text-left font-medium px-4 py-3">ইউজারনেম</th>
+                        <th className="text-left font-medium px-4 py-3">ভূমিকা</th>
+                        <th className="text-right font-medium px-4 py-3">পয়েন্ট</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-neutral-100">
+                      {members.map((u) => (
+                        <tr key={u.username}>
+                          <td className="px-4 py-3.5 font-medium text-neutral-900 whitespace-nowrap">
+                            {u.name}
+                          </td>
+                          <td className="px-4 py-3.5 text-neutral-700 whitespace-nowrap">
+                            {u.username}
+                          </td>
+                          <td className="px-4 py-3.5 text-neutral-600 whitespace-nowrap">
+                            {getRoleLabel(u.role)}
+                          </td>
+                          <td className="px-4 py-3.5 text-right tabular-nums whitespace-nowrap">
+                            {u.role === 'customer' ? (
+                              <div>
+                                <div className="font-semibold text-neutral-900">
+                                  {toBnNumber(u.points)}
+                                </div>
+                                <div className="text-xs text-neutral-500">
+                                  {formatTaka(u.points / POINTS_PER_TAKA_REDEEM)}
+                                </div>
+                              </div>
+                            ) : (
+                              <span className="text-neutral-400">-</span>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
             </div>
           )}
         </main>
@@ -898,6 +1027,61 @@ export function AdminPage() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Refund Confirmation Modal */}
+      {refundTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-sm bg-white rounded-xl border border-neutral-200 p-5 space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-bold text-neutral-900">রিফান্ড নিশ্চিত করুন</h2>
+              <button
+                type="button"
+                onClick={() => setRefundTarget(null)}
+                aria-label="বন্ধ করুন"
+                className="p-1 text-neutral-500 hover:text-neutral-900 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="text-sm text-neutral-700 space-y-1">
+              <div className="tabular-nums">ইনভয়েস: #{toBnNumber(refundTarget.invoiceNo)}</div>
+              <div className="font-bold text-[#DC0015] tabular-nums">
+                ফেরত মূল্য: {formatTaka(refundTarget.total)}
+              </div>
+            </div>
+            <div>
+              <label className="block text-xs text-neutral-600 mb-1">কারণ (ঐচ্ছিক)</label>
+              <input
+                type="text"
+                value={refundReason}
+                onChange={(e) => setRefundReason(e.target.value)}
+                placeholder="রিফান্ডের কারণ"
+                className="w-full px-3 py-2 text-sm rounded-lg border border-neutral-300 focus:outline-none focus:border-[#DC0015]"
+              />
+            </div>
+            <div className="flex gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  refundPosSale(refundTarget.id, refundReason);
+                  setRefundTarget(null);
+                  setRefundReason('');
+                }}
+                className="flex-1 py-2.5 rounded-lg bg-[#DC0015] hover:bg-[#B80012] text-white text-sm font-semibold cursor-pointer"
+              >
+                রিফান্ড করুন
+              </button>
+              <button
+                type="button"
+                onClick={() => setRefundTarget(null)}
+                className="py-2.5 px-4 rounded-lg border border-neutral-300 text-sm font-medium text-neutral-800 hover:bg-neutral-50 cursor-pointer"
+              >
+                বাতিল
+              </button>
+            </div>
           </div>
         </div>
       )}

@@ -43,7 +43,6 @@ async function downloadReceiptAsPng(params: {
   const innerW = width - pad * 2;
   const fontFamily = '"SolaimanLipi", system-ui, sans-serif';
 
-  // Ensure font is ready before drawing Bengali text
   if (document.fonts && document.fonts.ready) {
     try {
       await document.fonts.ready;
@@ -62,14 +61,31 @@ async function downloadReceiptAsPng(params: {
   if (sale) {
     metaRows.push(['ক্যাশিয়ার', sale.cashierUsername]);
     metaRows.push(['পেমেন্ট', getPaymentMethodLabel(sale.paymentMethod)]);
+    if (sale.memberName) {
+      metaRows.push([
+        'মেম্বার',
+        `${sale.memberName} (${sale.memberUsername ?? ''})`,
+      ]);
+    }
+    if (sale.refunded) {
+      metaRows.push(['অবস্থা', 'রিফান্ডকৃত']);
+      if (sale.refundReason) {
+        metaRows.push(['কারণ', sale.refundReason]);
+      }
+    }
   }
 
-  const headerH = 158;
+  const extraTotalsRows =
+    (sale && sale.discount > 0 ? 1 : 0) +
+    (sale && sale.pointsDiscount && sale.pointsDiscount > 0 ? 1 : 0) +
+    (sale ? 2 : 0) +
+    (sale && sale.memberUsername ? 1 : 0);
+
+  const headerH = 162;
   const metaH = metaRows.length > 0 ? metaRows.length * 28 + 20 : 0;
   const itemsHeaderH = 38;
-  const itemsH = items.length * 50 + 14;
-  const totalsH =
-    68 + (sale && sale.discount > 0 ? 28 : 0) + (sale ? 52 : 0) + 28;
+  const itemsH = items.length * 50 + 16;
+  const totalsH = 82 + extraTotalsRows * 28 + 24;
   const height = pad + headerH + metaH + itemsHeaderH + itemsH + totalsH + pad;
 
   const canvas = document.createElement('canvas');
@@ -85,7 +101,6 @@ async function downloadReceiptAsPng(params: {
 
   let y = pad;
 
-  // Logo
   const logoImg = await loadImage(LOGO_SRC);
   if (logoImg) {
     const logoSize = 54;
@@ -93,7 +108,6 @@ async function downloadReceiptAsPng(params: {
   }
   y += 66;
 
-  // Title
   ctx.textAlign = 'center';
   ctx.fillStyle = '#111827';
   ctx.font = `700 24px ${fontFamily}`;
@@ -126,7 +140,6 @@ async function downloadReceiptAsPng(params: {
   drawDashedLine(y);
   y += 18;
 
-  // Meta rows
   if (metaRows.length > 0) {
     for (const [label, value] of metaRows) {
       ctx.textAlign = 'left';
@@ -135,7 +148,7 @@ async function downloadReceiptAsPng(params: {
       ctx.fillText(label, pad, y + 12);
 
       ctx.textAlign = 'right';
-      ctx.fillStyle = '#111827';
+      ctx.fillStyle = label === 'অবস্থা' && value === 'রিফান্ডকৃত' ? '#DC0015' : '#111827';
       ctx.font = `600 14px ${fontFamily}`;
       const clipped = value.length > 34 ? `${value.slice(0, 33)}…` : value;
       ctx.fillText(clipped, width - pad, y + 12);
@@ -146,7 +159,6 @@ async function downloadReceiptAsPng(params: {
     y += 16;
   }
 
-  // Table header
   ctx.fillStyle = '#6B7280';
   ctx.font = `600 14px ${fontFamily}`;
   ctx.textAlign = 'left';
@@ -165,7 +177,6 @@ async function downloadReceiptAsPng(params: {
   ctx.stroke();
   y += 16;
 
-  // Items
   for (const item of items) {
     ctx.textAlign = 'left';
     ctx.fillStyle = '#111827';
@@ -192,14 +203,14 @@ async function downloadReceiptAsPng(params: {
   drawDashedLine(y);
   y += 22;
 
-  const drawTotalRow = (label: string, val: string, bold = false, size = 15) => {
+  const drawTotalRow = (label: string, val: string, bold = false, size = 15, color?: string) => {
     ctx.textAlign = 'left';
-    ctx.fillStyle = bold ? '#111827' : '#4B5563';
+    ctx.fillStyle = color ?? (bold ? '#111827' : '#4B5563');
     ctx.font = `${bold ? '700' : '400'} ${size}px ${fontFamily}`;
     ctx.fillText(label, pad, y + 12);
 
     ctx.textAlign = 'right';
-    ctx.fillStyle = bold ? '#111827' : '#374151';
+    ctx.fillStyle = color ?? (bold ? '#111827' : '#374151');
     ctx.font = `${bold ? '700' : '600'} ${size}px ${fontFamily}`;
     ctx.fillText(val, width - pad, y + 12);
     y += bold ? 32 : 26;
@@ -207,7 +218,17 @@ async function downloadReceiptAsPng(params: {
 
   drawTotalRow('উপ-মোট', formatTaka(subtotal));
   if (sale && sale.discount > 0) {
-    drawTotalRow('ছাড়', `-${formatTaka(sale.discount)}`);
+    const discountLabel =
+      sale.discountType === 'percent' && sale.discountInputValue
+        ? `ছাড় (${toBnNumber(sale.discountInputValue)}%)`
+        : 'ছাড়';
+    drawTotalRow(discountLabel, `-${formatTaka(sale.discount)}`);
+  }
+  if (sale && sale.pointsDiscount && sale.pointsDiscount > 0) {
+    drawTotalRow(
+      `পয়েন্ট ছাড় (${toBnNumber(sale.pointsRedeemed ?? 0)})`,
+      `-${formatTaka(sale.pointsDiscount)}`
+    );
   }
 
   ctx.strokeStyle = '#E5E7EB';
@@ -222,6 +243,15 @@ async function downloadReceiptAsPng(params: {
   if (sale) {
     drawTotalRow('প্রাপ্ত', formatTaka(sale.paid), false, 14);
     drawTotalRow('ফেরত', formatTaka(sale.change), false, 14);
+    if (sale.memberUsername) {
+      drawTotalRow(
+        'অর্জিত পয়েন্ট',
+        `+${toBnNumber(sale.pointsEarned ?? 0)}`,
+        false,
+        14,
+        '#15803D'
+      );
+    }
   }
 
   const blob = await new Promise<Blob | null>((resolve) =>
@@ -264,7 +294,6 @@ export function ReceiptModal({ order, sale, onClose }: ReceiptModalProps) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3 sm:p-4">
       <div className="w-full max-w-md max-h-[90dvh] flex flex-col bg-white rounded-xl border border-neutral-200 shadow-lg overflow-hidden">
-        {/* Modal Header (fixed inside modal) */}
         <div className="flex items-center justify-between px-4 sm:px-5 py-3 border-b border-neutral-200 shrink-0">
           <h2 className="text-base font-semibold text-neutral-900">{title}</h2>
           <button
@@ -277,7 +306,6 @@ export function ReceiptModal({ order, sale, onClose }: ReceiptModalProps) {
           </button>
         </div>
 
-        {/* Scrollable receipt body so the full receipt is always visible on mobile */}
         <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
           <div id="print-receipt-area" className="p-4 sm:p-5 text-sm text-neutral-800 space-y-4">
             <div className="flex flex-col items-center text-center gap-1.5 pb-3 border-b border-dashed border-neutral-300">
@@ -289,6 +317,11 @@ export function ReceiptModal({ order, sale, onClose }: ReceiptModalProps) {
               <div className="text-xs text-neutral-500 tabular-nums">
                 {formatBnDateTime(createdAt)}
               </div>
+              {sale?.refunded && (
+                <div className="mt-1 px-3 py-1 rounded-md bg-red-50 border border-red-200 text-xs font-semibold text-[#DC0015]">
+                  রিফান্ডকৃত{sale.refundReason ? ` · ${sale.refundReason}` : ''}
+                </div>
+              )}
             </div>
 
             {order && (
@@ -324,6 +357,14 @@ export function ReceiptModal({ order, sale, onClose }: ReceiptModalProps) {
                     {getPaymentMethodLabel(sale.paymentMethod)}
                   </span>
                 </div>
+                {sale.memberName && (
+                  <div className="flex justify-between gap-4">
+                    <span className="text-neutral-500">মেম্বার</span>
+                    <span className="font-medium text-neutral-900 text-right">
+                      {sale.memberName} ({sale.memberUsername})
+                    </span>
+                  </div>
+                )}
               </div>
             )}
 
@@ -364,10 +405,21 @@ export function ReceiptModal({ order, sale, onClose }: ReceiptModalProps) {
               </div>
               {sale && sale.discount > 0 && (
                 <div className="flex justify-between text-neutral-600">
-                  <span>ছাড়</span>
+                  <span>
+                    ছাড়
+                    {sale.discountType === 'percent' && sale.discountInputValue
+                      ? ` (${toBnNumber(sale.discountInputValue)}%)`
+                      : ''}
+                  </span>
                   <span className="tabular-nums">-{formatTaka(sale.discount)}</span>
                 </div>
               )}
+              {sale && sale.pointsDiscount && sale.pointsDiscount > 0 ? (
+                <div className="flex justify-between text-neutral-600">
+                  <span>পয়েন্ট ছাড় ({toBnNumber(sale.pointsRedeemed ?? 0)})</span>
+                  <span className="tabular-nums">-{formatTaka(sale.pointsDiscount)}</span>
+                </div>
+              ) : null}
               <div className="flex justify-between font-bold text-neutral-900 text-base pt-1 border-t border-neutral-200">
                 <span>সর্বমোট</span>
                 <span className="tabular-nums">{formatTaka(total)}</span>
@@ -382,13 +434,20 @@ export function ReceiptModal({ order, sale, onClose }: ReceiptModalProps) {
                     <span>ফেরত</span>
                     <span className="tabular-nums">{formatTaka(sale.change)}</span>
                   </div>
+                  {sale.memberUsername && (
+                    <div className="flex justify-between text-green-700 text-xs font-medium pt-1">
+                      <span>অর্জিত পয়েন্ট</span>
+                      <span className="tabular-nums">
+                        +{toBnNumber(sale.pointsEarned ?? 0)}
+                      </span>
+                    </div>
+                  )}
                 </>
               )}
             </div>
           </div>
         </div>
 
-        {/* Fixed footer actions: Download + Print + Close */}
         <div className="flex items-center gap-2 px-4 sm:px-5 py-3 border-t border-neutral-200 bg-neutral-50 shrink-0">
           <button
             type="button"

@@ -1,4 +1,4 @@
-import { ChangeEvent, FormEvent, useState } from 'react';
+import { ChangeEvent, FormEvent, useMemo, useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -10,13 +10,21 @@ import {
   Upload,
   User,
 } from 'lucide-react';
-import { useStore } from '../context/StoreContext';
-import { compressImageFile, getRoleLabel } from '../utils/bn';
+import { POINTS_PER_TAKA_REDEEM, useStore } from '../context/StoreContext';
+import type { PosSale } from '../types';
+import {
+  compressImageFile,
+  formatBnDateTime,
+  formatTaka,
+  getRoleLabel,
+  toBnNumber,
+} from '../utils/bn';
 import { useSafeBack } from '../utils/navigation';
 import { BrandLogo } from '../components/BrandLogo';
+import { ReceiptModal } from '../components/ReceiptModal';
 
 export function ProfilePage() {
-  const { user, logout, updateUserProfile } = useStore();
+  const { user, members, sales, logout, updateUserProfile } = useStore();
   const navigate = useNavigate();
   const backTarget =
     user?.role === 'super_admin' ? '/admin' : user?.role === 'cashier' ? '/pos' : '/';
@@ -26,6 +34,20 @@ export function ProfilePage() {
   const [savedMessage, setSavedMessage] = useState('');
   const [uploadError, setUploadError] = useState('');
   const [imgFailed, setImgFailed] = useState(false);
+  const [receiptSale, setReceiptSale] = useState<PosSale | null>(null);
+
+  const currentMember = useMemo(
+    () => (user ? members.find((m) => m.username === user.username) ?? null : null),
+    [members, user]
+  );
+
+  const memberSales = useMemo(
+    () =>
+      user
+        ? sales.filter((s) => s.memberUsername === user.username)
+        : [],
+    [sales, user]
+  );
 
   if (!user) {
     return <Navigate to="/login" replace />;
@@ -63,6 +85,8 @@ export function ProfilePage() {
     navigate('/', { replace: true });
   };
 
+  const points = currentMember?.points ?? 0;
+
   return (
     <div className="min-h-screen flex flex-col bg-neutral-50 text-neutral-900 pt-16">
       <header className="fixed top-0 inset-x-0 z-30 h-16 bg-white border-b border-neutral-200">
@@ -83,7 +107,7 @@ export function ProfilePage() {
         </div>
       </header>
 
-      <main className="flex-1 max-w-xl w-full mx-auto px-4 sm:px-6 py-8 sm:py-12">
+      <main className="flex-1 max-w-xl w-full mx-auto px-4 sm:px-6 py-8 sm:py-10 space-y-5">
         <div className="bg-white border border-neutral-200 rounded-2xl p-6 sm:p-8 space-y-6">
           {/* Avatar + Designation */}
           <div className="flex flex-col sm:flex-row items-center gap-5 pb-6 border-b border-neutral-200">
@@ -138,6 +162,24 @@ export function ProfilePage() {
             </div>
           </div>
 
+          {/* Membership Points Card for Customers */}
+          {user.role === 'customer' && (
+            <div className="grid grid-cols-2 gap-3 pb-6 border-b border-neutral-200">
+              <div className="bg-neutral-50 border border-neutral-200 rounded-xl p-4">
+                <div className="text-xs text-neutral-500">মোট পয়েন্ট</div>
+                <div className="mt-1 text-2xl font-bold text-neutral-900 tabular-nums">
+                  {toBnNumber(points)}
+                </div>
+              </div>
+              <div className="bg-neutral-50 border border-neutral-200 rounded-xl p-4">
+                <div className="text-xs text-neutral-500">টাকায় মূল্য</div>
+                <div className="mt-1 text-2xl font-bold text-[#DC0015] tabular-nums">
+                  {formatTaka(points / POINTS_PER_TAKA_REDEEM)}
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* Update Name */}
           <form onSubmit={handleSaveName} className="space-y-3">
             <div>
@@ -185,7 +227,7 @@ export function ProfilePage() {
                 className="w-full flex items-center gap-3 px-4 py-2.5 rounded-lg border border-neutral-200 hover:bg-neutral-50 text-sm font-medium text-neutral-800 transition-colors"
               >
                 <Calculator className="w-4 h-4 text-neutral-500" />
-                <span>পিওএস</span>
+                <span>POS</span>
               </Link>
             )}
             <Link
@@ -197,7 +239,7 @@ export function ProfilePage() {
             </Link>
           </div>
 
-          {/* Logout (available for all user roles including customers) */}
+          {/* Logout for all user roles */}
           <div className="pt-4 border-t border-neutral-200">
             <button
               type="button"
@@ -209,7 +251,55 @@ export function ProfilePage() {
             </button>
           </div>
         </div>
+
+        {/* Customer Purchase History */}
+        {user.role === 'customer' && memberSales.length > 0 && (
+          <div className="bg-white border border-neutral-200 rounded-2xl overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-neutral-200">
+              <h2 className="text-base font-bold text-neutral-900">কেনাকাটার তালিকা</h2>
+            </div>
+            <div className="divide-y divide-neutral-100">
+              {memberSales.map((sale) => (
+                <div
+                  key={sale.id}
+                  className="px-5 py-3.5 flex items-center justify-between gap-3 text-sm"
+                >
+                  <div className="min-w-0">
+                    <div className="font-medium tabular-nums text-neutral-900">
+                      #{toBnNumber(sale.invoiceNo)}
+                      {sale.refunded && (
+                        <span className="ml-2 text-xs text-[#DC0015]">রিফান্ডকৃত</span>
+                      )}
+                    </div>
+                    <div className="text-xs text-neutral-500 tabular-nums">
+                      {formatBnDateTime(sale.createdAt)}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-3 shrink-0">
+                    <div className="text-right">
+                      <div className="font-bold tabular-nums text-neutral-900">
+                        {formatTaka(sale.total)}
+                      </div>
+                      <div className="text-xs text-green-700 tabular-nums">
+                        +{toBnNumber(sale.pointsEarned ?? 0)} পয়েন্ট
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setReceiptSale(sale)}
+                      className="px-3 py-1.5 text-xs font-medium rounded-lg border border-neutral-300 hover:bg-neutral-50 cursor-pointer"
+                    >
+                      রশিদ
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
       </main>
+
+      <ReceiptModal sale={receiptSale} onClose={() => setReceiptSale(null)} />
     </div>
   );
 }
