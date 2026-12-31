@@ -37,6 +37,12 @@
 }
 
 @media print {
+  html,
+  body {
+    height: auto !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+  }
   body * {
     visibility: hidden;
   }
@@ -45,13 +51,15 @@
     visibility: visible;
   }
   #print-receipt-area {
-    position: fixed;
+    position: absolute;
     left: 0;
     top: 0;
     width: 100%;
     max-width: 80mm;
     margin: 0 auto;
     padding: 12px;
+    overflow: visible !important;
+    max-height: none !important;
     background: #ffffff;
     box-shadow: none !important;
     border: none !important;

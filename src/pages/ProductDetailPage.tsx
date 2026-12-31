@@ -49,7 +49,7 @@ export function ProductDetailPage() {
             </Link>
           </div>
 
-          <div className="flex items-center shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             {!user ? (
               <Link
                 to="/login"
@@ -58,7 +58,17 @@ export function ProductDetailPage() {
                 লগইন
               </Link>
             ) : (
-              <UserProfileChip user={user} />
+              <>
+                {user.role === 'cashier' && (
+                  <Link
+                    to="/pos"
+                    className="px-3 py-1.5 rounded-lg bg-[#DC0015] hover:bg-[#B80012] text-white text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
+                  >
+                    POS
+                  </Link>
+                )}
+                <UserProfileChip user={user} />
+              </>
             )}
           </div>
         </div>
@@ -149,12 +159,12 @@ export function ProductDetailPage() {
                 <div className="pb-2 border-b border-neutral-200">
                   <h2 className="text-lg font-bold text-neutral-900">আরও পণ্য</h2>
                 </div>
-                <div className="flex gap-3 sm:gap-4 overflow-x-auto no-scrollbar snap-x snap-mandatory pb-1 -mx-4 px-4 sm:mx-0 sm:px-0">
+                <div className="flex gap-2.5 sm:gap-3.5 overflow-x-auto no-scrollbar snap-x snap-mandatory pb-1 -mx-4 px-4 sm:mx-0 sm:px-0">
                   {relatedProducts.map((item) => (
                     <Link
                       key={item.id}
                       to={`/product/${item.id}`}
-                      className="w-[46%] sm:w-[220px] shrink-0 snap-start flex flex-col border border-neutral-200 rounded-xl bg-white overflow-hidden hover:border-neutral-300 transition-colors"
+                      className="w-[34%] sm:w-[155px] md:w-[165px] shrink-0 snap-start flex flex-col border border-neutral-200 rounded-lg bg-white overflow-hidden hover:border-neutral-300 transition-colors"
                     >
                       <div className="aspect-[4/3] w-full bg-neutral-100 overflow-hidden">
                         <ProductThumb
@@ -163,11 +173,11 @@ export function ProductDetailPage() {
                           className="w-full h-full"
                         />
                       </div>
-                      <div className="p-3 flex flex-col gap-1">
-                        <h3 className="text-sm font-semibold text-neutral-900 line-clamp-2">
+                      <div className="p-2 sm:p-2.5 flex flex-col gap-0.5">
+                        <h3 className="text-xs sm:text-sm font-semibold text-neutral-900 line-clamp-2 min-h-[2rem] leading-snug">
                           {item.name}
                         </h3>
-                        <div className="text-sm font-bold text-[#DC0015] tabular-nums">
+                        <div className="text-xs sm:text-sm font-bold text-[#DC0015] tabular-nums">
                           {formatTaka(item.price)}
                         </div>
                       </div>

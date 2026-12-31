@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -6,11 +6,11 @@ import {
   Minus,
   Plus,
   Receipt,
+  ScanBarcode,
   Search,
   Store,
   Trash2,
   X,
-  PackageOpen,
 } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import type { CartItem, PaymentMethod, PosSale, Product } from '../types';
@@ -22,14 +22,21 @@ import {
 } from '../utils/bn';
 import { useSafeBack } from '../utils/navigation';
 import { BrandLogo } from '../components/BrandLogo';
-import { ProductThumb } from '../components/ProductThumb';
 import { ReceiptModal } from '../components/ReceiptModal';
 import { UserProfileChip } from '../components/UserProfileChip';
 
 type PosTab = 'billing' | 'history';
 
+interface BarcodeDetectorInstance {
+  detect: (source: HTMLVideoElement) => Promise<Array<{ rawValue?: string }>>;
+}
+
+interface WindowWithBarcodeDetector extends Window {
+  BarcodeDetector?: new (opts?: { formats?: string[] }) => BarcodeDetectorInstance;
+}
+
 export function PosPage() {
-  const { user, products, categories, sales, createPosSale } = useStore();
+  const { user, products, sales, createPosSale } = useStore();
   const [searchParams, setSearchParams] = useSearchParams();
   const goBack = useSafeBack('/');
 
@@ -38,28 +45,54 @@ export function PosPage() {
     if (next === tab) return;
     setSearchParams(next === 'billing' ? {} : { tab: next }, { replace: false });
   };
-  const [search, setSearch] = useState('');
-  const [activeCategory, setActiveCategory] = useState('সব');
+
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const scanTimerRef = useRef<number | null>(null);
+
+  const [query, setQuery] = useState('');
+  const [scannerOpen, setScannerOpen] = useState(false);
+  const [scannerError, setScannerError] = useState('');
+  const [scanMessage, setScanMessage] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
   const [billItems, setBillItems] = useState<CartItem[]>([]);
   const [discountInput, setDiscountInput] = useState('');
   const [paidInput, setPaidInput] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash');
-  const [mobileBillOpen, setMobileBillOpen] = useState(false);
   const [billError, setBillError] = useState('');
   const [receiptSale, setReceiptSale] = useState<PosSale | null>(null);
 
-  const filteredProducts = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return products.filter((p) => {
-      const matchCat = activeCategory === 'সব' || p.category === activeCategory;
-      const matchQuery =
-        !q ||
-        p.name.toLowerCase().includes(q) ||
-        p.code.toLowerCase().includes(q) ||
-        p.category.toLowerCase().includes(q);
-      return matchCat && matchQuery;
-    });
-  }, [products, search, activeCategory]);
+  // Stop camera stream helper
+  const stopCamera = () => {
+    if (scanTimerRef.current !== null) {
+      window.clearInterval(scanTimerRef.current);
+      scanTimerRef.current = null;
+    }
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      stopCamera();
+    };
+  }, []);
+
+  const suggestions = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return [];
+    return products
+      .filter(
+        (p) =>
+          p.code.toLowerCase().includes(q) ||
+          p.name.toLowerCase().includes(q) ||
+          (p.brand ?? '').toLowerCase().includes(q)
+      )
+      .slice(0, 8);
+  }, [products, query]);
 
   const billCount = useMemo(
     () => billItems.reduce((sum, i) => sum + i.quantity, 0),
@@ -80,19 +113,114 @@ export function PosPage() {
   const paid = paidInput === '' ? total : Math.max(0, Number(paidInput) || 0);
   const change = Math.max(0, paid - total);
 
-  const addItem = (product: Product) => {
-    if (product.stock <= 0) return;
-    setBillError('');
+  const addItem = (product: Product): boolean => {
+    const live = products.find((p) => p.id === product.id) ?? product;
+    if (live.stock <= 0) {
+      setScanMessage({ type: 'err', text: `${live.name} - স্টক শেষ` });
+      return false;
+    }
+    let added = true;
     setBillItems((prev) => {
-      const existing = prev.find((i) => i.product.id === product.id);
+      const existing = prev.find((i) => i.product.id === live.id);
       if (existing) {
-        if (existing.quantity >= product.stock) return prev;
+        if (existing.quantity >= live.stock) {
+          added = false;
+          setScanMessage({ type: 'err', text: `${live.name} - স্টক শেষ` });
+          return prev;
+        }
         return prev.map((i) =>
-          i.product.id === product.id ? { ...i, quantity: i.quantity + 1 } : i
+          i.product.id === live.id ? { ...i, quantity: i.quantity + 1 } : i
         );
       }
-      return [...prev, { product, quantity: 1 }];
+      return [...prev, { product: live, quantity: 1 }];
     });
+    if (added) {
+      setScanMessage({ type: 'ok', text: `${live.name} যোগ হয়েছে` });
+      setBillError('');
+    }
+    return added;
+  };
+
+  const handleLookupAndAdd = (rawValue: string) => {
+    const trimmed = rawValue.trim().toLowerCase();
+    if (!trimmed) return;
+    const exactCode = products.find((p) => p.code.trim().toLowerCase() === trimmed);
+    const exactName = products.find((p) => p.name.trim().toLowerCase() === trimmed);
+    const partial = products.find(
+      (p) =>
+        p.code.toLowerCase().includes(trimmed) ||
+        p.name.toLowerCase().includes(trimmed)
+    );
+    const match = exactCode ?? exactName ?? partial;
+    if (!match) {
+      setScanMessage({ type: 'err', text: 'পণ্য পাওয়া যায়নি' });
+      return;
+    }
+    addItem(match);
+    setQuery('');
+    inputRef.current?.focus();
+  };
+
+  const handleManualSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    handleLookupAndAdd(query);
+  };
+
+  const openScanner = async () => {
+    setScannerError('');
+    setScannerOpen(true);
+
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      setScannerError('এই ব্রাউজারে ক্যামেরা স্ক্যান সাপোর্ট নেই');
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: 'environment' } },
+      });
+      streamRef.current = stream;
+
+      const video = videoRef.current;
+      if (video) {
+        video.srcObject = stream;
+        await video.play();
+      }
+
+      const Detector = (window as WindowWithBarcodeDetector).BarcodeDetector;
+      if (!Detector) {
+        setScannerError('এই ব্রাউজারে সরাসরি বারকোড ডিটেক্টর নেই — ম্যানুয়ালি কোড লিখুন');
+        return;
+      }
+
+      const detector = new Detector({
+        formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'qr_code'],
+      });
+
+      scanTimerRef.current = window.setInterval(async () => {
+        const v = videoRef.current;
+        if (!v || v.readyState < 2) return;
+        try {
+          const codes = await detector.detect(v);
+          const raw = codes[0]?.rawValue?.trim();
+          if (raw) {
+            stopCamera();
+            setScannerOpen(false);
+            handleLookupAndAdd(raw);
+          }
+        } catch {
+          // ignore transient frame errors
+        }
+      }, 350);
+    } catch {
+      setScannerError('ক্যামেরা চালু করা যায়নি');
+    }
+  };
+
+  const closeScanner = () => {
+    stopCamera();
+    setScannerOpen(false);
+    setScannerError('');
   };
 
   const updateQty = (productId: string, delta: number) => {
@@ -118,7 +246,7 @@ export function PosPage() {
   const completeSale = () => {
     setBillError('');
     if (billItems.length === 0) {
-      setBillError('পণ্য নির্বাচন করুন');
+      setBillError('পণ্য যোগ করুন');
       return;
     }
     if (paid < total) {
@@ -142,165 +270,9 @@ export function PosPage() {
     setDiscountInput('');
     setPaidInput('');
     setPaymentMethod('cash');
-    setMobileBillOpen(false);
+    setScanMessage(null);
     setReceiptSale(sale);
   };
-
-  const billPanelContent = (
-    <div className="flex flex-col h-full bg-white">
-      <div className="h-14 px-4 flex items-center justify-between border-b border-neutral-200 shrink-0">
-        <h2 className="text-base font-bold text-neutral-900">
-          বিল {billCount > 0 ? `(${toBnNumber(billCount)})` : ''}
-        </h2>
-        <div className="flex items-center gap-2">
-          {billItems.length > 0 && (
-            <button
-              type="button"
-              onClick={() => {
-                setBillItems([]);
-                setDiscountInput('');
-                setPaidInput('');
-                setBillError('');
-              }}
-              className="text-xs text-neutral-500 hover:text-[#DC0015] cursor-pointer"
-            >
-              মুছুন
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => setMobileBillOpen(false)}
-            aria-label="বন্ধ করুন"
-            className="lg:hidden p-1.5 text-neutral-500 hover:text-neutral-900 cursor-pointer"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
-      </div>
-
-      {billItems.length === 0 ? (
-        <div className="flex-1 flex flex-col items-center justify-center p-6 text-center text-neutral-400">
-          <Receipt className="w-10 h-10 stroke-[1.5] mb-2" />
-          <p className="text-sm">কোনো পণ্য নেই</p>
-        </div>
-      ) : (
-        <div className="flex-1 overflow-y-auto divide-y divide-neutral-100 px-4">
-          {billItems.map((item) => (
-            <div key={item.product.id} className="py-3 flex items-center justify-between gap-2">
-              <div className="min-w-0 flex-1">
-                <div className="text-sm font-medium text-neutral-900 truncate">
-                  {item.product.name}
-                </div>
-                <div className="text-xs text-neutral-500 tabular-nums">
-                  {formatTaka(item.product.price)} / {item.product.unit}
-                </div>
-              </div>
-              <div className="inline-flex items-center rounded-md border border-neutral-200 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => updateQty(item.product.id, -1)}
-                  aria-label="কমান"
-                  className="p-1.5 text-neutral-700 hover:bg-neutral-100 cursor-pointer"
-                >
-                  <Minus className="w-3.5 h-3.5" />
-                </button>
-                <span className="px-2 text-xs font-semibold tabular-nums">
-                  {toBnNumber(item.quantity)}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => updateQty(item.product.id, 1)}
-                  aria-label="বাড়ান"
-                  className="p-1.5 text-neutral-700 hover:bg-neutral-100 cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                </button>
-              </div>
-              <div className="text-sm font-semibold tabular-nums w-16 text-right shrink-0">
-                {formatTaka(item.product.price * item.quantity)}
-              </div>
-              <button
-                type="button"
-                onClick={() => removeItem(item.product.id)}
-                aria-label="বাদ দিন"
-                className="p-1 text-neutral-400 hover:text-[#DC0015] cursor-pointer shrink-0"
-              >
-                <Trash2 className="w-4 h-4" />
-              </button>
-            </div>
-          ))}
-        </div>
-      )}
-
-      <div className="border-t border-neutral-200 p-4 space-y-3 bg-neutral-50 shrink-0">
-        <div className="grid grid-cols-2 gap-2.5">
-          <div>
-            <label className="block text-xs text-neutral-600 mb-1">ছাড় (৳)</label>
-            <input
-              type="number"
-              min="0"
-              step="any"
-              value={discountInput}
-              onChange={(e) => setDiscountInput(e.target.value)}
-              placeholder="০"
-              className="w-full px-3 py-2 text-sm rounded-lg border border-neutral-300 bg-white tabular-nums focus:outline-none focus:border-[#DC0015]"
-            />
-          </div>
-          <div>
-            <label className="block text-xs text-neutral-600 mb-1">পেমেন্ট</label>
-            <select
-              value={paymentMethod}
-              onChange={(e) => setPaymentMethod(e.target.value as PaymentMethod)}
-              className="w-full px-2.5 py-2 text-sm rounded-lg border border-neutral-300 bg-white focus:outline-none focus:border-[#DC0015]"
-            >
-              <option value="cash">নগদ</option>
-              <option value="bkash">বিকাশ</option>
-              <option value="nagad">নগদ অ্যাপ</option>
-              <option value="card">কার্ড</option>
-            </select>
-          </div>
-        </div>
-
-        <div>
-          <label className="block text-xs text-neutral-600 mb-1">প্রাপ্ত টাকা (৳)</label>
-          <input
-            type="number"
-            min="0"
-            step="any"
-            value={paidInput}
-            onChange={(e) => setPaidInput(e.target.value)}
-            placeholder={String(total)}
-            className="w-full px-3 py-2 text-sm rounded-lg border border-neutral-300 bg-white tabular-nums focus:outline-none focus:border-[#DC0015]"
-          />
-        </div>
-
-        <div className="space-y-1 text-sm pt-1">
-          <div className="flex justify-between text-neutral-600">
-            <span>উপ-মোট</span>
-            <span className="tabular-nums">{formatTaka(subtotal)}</span>
-          </div>
-          <div className="flex justify-between text-lg font-bold text-neutral-900">
-            <span>সর্বমোট</span>
-            <span className="tabular-nums">{formatTaka(total)}</span>
-          </div>
-          <div className="flex justify-between text-xs text-neutral-600">
-            <span>ফেরত</span>
-            <span className="tabular-nums font-medium">{formatTaka(change)}</span>
-          </div>
-        </div>
-
-        {billError && <p className="text-xs text-[#DC0015]">{billError}</p>}
-
-        <button
-          type="button"
-          onClick={completeSale}
-          className="w-full py-2.5 px-4 rounded-lg bg-[#DC0015] hover:bg-[#B80012] text-white text-sm font-semibold transition-colors cursor-pointer"
-        >
-          বিল সম্পন্ন করুন
-        </button>
-      </div>
-    </div>
-  );
 
   const tabSwitcher = (fullWidth = false) => (
     <div
@@ -349,7 +321,7 @@ export function PosPage() {
             </button>
             <BrandLogo size="sm" />
             <span className="font-bold text-sm sm:text-base text-neutral-900 whitespace-nowrap">
-              পিওএস
+              POS
             </span>
           </div>
 
@@ -384,136 +356,245 @@ export function PosPage() {
 
       {/* Main */}
       {tab === 'billing' ? (
-        <div className="flex-1 flex min-h-0">
-          <div className="flex-1 p-4 sm:p-6 overflow-y-auto pb-24 lg:pb-6">
-            {products.length > 0 && (
-              <div className="flex flex-col sm:flex-row sm:items-center gap-3 mb-5">
-                <div className="relative flex-1 max-w-md">
-                  <Search className="w-4 h-4 text-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    type="search"
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    placeholder="নাম বা কোড লিখুন..."
-                    className="w-full pl-10 pr-4 py-2.5 text-sm rounded-lg border border-neutral-200 bg-white focus:outline-none focus:border-[#DC0015]"
-                  />
-                </div>
-                {categories.length > 0 && (
-                  <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
-                    <button
-                      type="button"
-                      onClick={() => setActiveCategory('সব')}
-                      className={`px-3 py-2 text-xs sm:text-sm rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
-                        activeCategory === 'সব'
-                          ? 'bg-neutral-900 text-white font-medium'
-                          : 'bg-white border border-neutral-200 text-neutral-700'
-                      }`}
-                    >
-                      সব
-                    </button>
-                    {categories.map((cat) => (
-                      <button
-                        key={cat}
-                        type="button"
-                        onClick={() => setActiveCategory(cat)}
-                        className={`px-3 py-2 text-xs sm:text-sm rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
-                          activeCategory === cat
-                            ? 'bg-neutral-900 text-white font-medium'
-                            : 'bg-white border border-neutral-200 text-neutral-700'
-                        }`}
-                      >
-                        {cat}
-                      </button>
-                    ))}
+        <main className="flex-1 max-w-5xl w-full mx-auto p-4 sm:p-6">
+          <div className="grid grid-cols-1 lg:grid-cols-[1fr_400px] gap-5 items-start">
+            {/* Barcode Scan + Manual Input ONLY (no product grid shown) */}
+            <section className="bg-white border border-neutral-200 rounded-xl p-4 sm:p-6 space-y-4">
+              <div className="flex flex-col sm:flex-row gap-3">
+                <button
+                  type="button"
+                  onClick={openScanner}
+                  className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-lg bg-[#DC0015] hover:bg-[#B80012] text-white text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <ScanBarcode className="w-5 h-5" />
+                  <span>বারকোড স্ক্যান</span>
+                </button>
+
+                <form onSubmit={handleManualSubmit} className="relative flex-1 flex gap-2">
+                  <div className="relative flex-1 min-w-0">
+                    <Search className="w-4 h-4 text-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      ref={inputRef}
+                      type="text"
+                      autoFocus
+                      value={query}
+                      onChange={(e) => setQuery(e.target.value)}
+                      placeholder="কোড বা নাম লিখুন..."
+                      className="w-full pl-10 pr-3.5 py-3 text-sm rounded-lg border border-neutral-300 bg-white focus:outline-none focus:ring-2 focus:ring-[#DC0015]/20 focus:border-[#DC0015]"
+                    />
                   </div>
+                  <button
+                    type="submit"
+                    className="px-4 py-3 rounded-lg bg-neutral-900 hover:bg-neutral-800 text-white text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    যোগ
+                  </button>
+                </form>
+              </div>
+
+              {scanMessage && (
+                <div
+                  className={`text-sm px-3.5 py-2.5 rounded-lg border ${
+                    scanMessage.type === 'ok'
+                      ? 'bg-green-50 border-green-200 text-green-800'
+                      : 'bg-red-50 border-red-200 text-[#DC0015]'
+                  }`}
+                >
+                  {scanMessage.text}
+                </div>
+              )}
+
+              {/* Live lookup suggestions only when typing */}
+              {query.trim() !== '' && (
+                <div className="border border-neutral-200 rounded-lg divide-y divide-neutral-100 overflow-hidden">
+                  {suggestions.length === 0 ? (
+                    <div className="px-4 py-3 text-sm text-neutral-500">
+                      পণ্য পাওয়া যায়নি
+                    </div>
+                  ) : (
+                    suggestions.map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          addItem(item);
+                          setQuery('');
+                          inputRef.current?.focus();
+                        }}
+                        className="w-full px-4 py-3 text-left flex items-center justify-between gap-3 hover:bg-neutral-50 transition-colors cursor-pointer"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-sm font-semibold text-neutral-900 truncate">
+                            {item.name}
+                          </div>
+                          <div className="text-xs text-neutral-500 tabular-nums">
+                            {item.code ? `কোড: ${toBnNumber(item.code)}` : ''}
+                            {item.code ? ' · ' : ''}
+                            স্টক: {toBnNumber(item.stock)}
+                          </div>
+                        </div>
+                        <div className="text-sm font-bold text-[#DC0015] tabular-nums shrink-0">
+                          {formatTaka(item.price)}
+                        </div>
+                      </button>
+                    ))
+                  )}
+                </div>
+              )}
+            </section>
+
+            {/* Bill Summary */}
+            <section className="bg-white border border-neutral-200 rounded-xl overflow-hidden flex flex-col">
+              <div className="h-14 px-4 flex items-center justify-between border-b border-neutral-200 shrink-0">
+                <h2 className="text-base font-bold text-neutral-900">
+                  বিল {billCount > 0 ? `(${toBnNumber(billCount)})` : ''}
+                </h2>
+                {billItems.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBillItems([]);
+                      setDiscountInput('');
+                      setPaidInput('');
+                      setBillError('');
+                      setScanMessage(null);
+                    }}
+                    className="text-xs text-neutral-500 hover:text-[#DC0015] cursor-pointer"
+                  >
+                    সব মুছুন
+                  </button>
                 )}
               </div>
-            )}
 
-            {products.length === 0 ? (
-              <div className="min-h-[55vh] flex flex-col items-center justify-center text-center text-neutral-500">
-                <PackageOpen className="w-12 h-12 stroke-[1.5] text-neutral-300 mb-3" />
-                <p className="text-base font-medium text-neutral-700">কোনো পণ্য নেই</p>
-              </div>
-            ) : filteredProducts.length === 0 ? (
-              <div className="min-h-[40vh] flex items-center justify-center text-neutral-500">
-                কোনো পণ্য পাওয়া যায়নি
-              </div>
-            ) : (
-              <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-4">
-                {filteredProducts.map((product) => {
-                  const outOfStock = product.stock <= 0;
-                  return (
-                    <button
-                      key={product.id}
-                      type="button"
-                      disabled={outOfStock}
-                      onClick={() => addItem(product)}
-                      className="text-left bg-white border border-neutral-200 rounded-xl overflow-hidden flex flex-col hover:border-[#DC0015] disabled:opacity-50 transition-colors cursor-pointer disabled:cursor-not-allowed"
+              {billItems.length === 0 ? (
+                <div className="py-12 px-4 flex flex-col items-center justify-center text-center text-neutral-400">
+                  <Receipt className="w-9 h-9 stroke-[1.5] mb-2" />
+                  <p className="text-sm">কোনো পণ্য নেই</p>
+                </div>
+              ) : (
+                <div className="max-h-[42vh] overflow-y-auto divide-y divide-neutral-100 px-4">
+                  {billItems.map((item) => (
+                    <div
+                      key={item.product.id}
+                      className="py-3 flex items-center justify-between gap-2"
                     >
-                      <div className="aspect-[4/3] w-full bg-neutral-100 overflow-hidden">
-                        <ProductThumb
-                          src={product.image}
-                          alt={product.name}
-                          className="w-full h-full"
-                        />
-                      </div>
-                      <div className="p-3 flex-1 flex flex-col gap-1">
-                        <div className="text-sm font-semibold text-neutral-900 line-clamp-1">
-                          {product.name}
+                      <div className="min-w-0 flex-1">
+                        <div className="text-sm font-medium text-neutral-900 truncate">
+                          {item.product.name}
                         </div>
-                        <div className="mt-auto flex items-center justify-between gap-2 text-xs">
-                          <span className="font-bold text-sm text-neutral-900 tabular-nums">
-                            {formatTaka(product.price)}
-                          </span>
-                          <span
-                            className={`tabular-nums ${
-                              outOfStock ? 'text-[#DC0015]' : 'text-neutral-500'
-                            }`}
-                          >
-                            {outOfStock ? 'স্টক শেষ' : toBnNumber(product.stock)}
-                          </span>
+                        <div className="text-xs text-neutral-500 tabular-nums">
+                          {formatTaka(item.product.price)} / {item.product.unit}
                         </div>
                       </div>
-                    </button>
-                  );
-                })}
+                      <div className="inline-flex items-center rounded-md border border-neutral-200 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => updateQty(item.product.id, -1)}
+                          aria-label="কমান"
+                          className="p-1.5 text-neutral-700 hover:bg-neutral-100 cursor-pointer"
+                        >
+                          <Minus className="w-3.5 h-3.5" />
+                        </button>
+                        <span className="px-2 text-xs font-semibold tabular-nums">
+                          {toBnNumber(item.quantity)}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => updateQty(item.product.id, 1)}
+                          aria-label="বাড়ান"
+                          className="p-1.5 text-neutral-700 hover:bg-neutral-100 cursor-pointer"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                      <div className="text-sm font-semibold tabular-nums w-16 text-right shrink-0">
+                        {formatTaka(item.product.price * item.quantity)}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => removeItem(item.product.id)}
+                        aria-label="বাদ দিন"
+                        className="p-1 text-neutral-400 hover:text-[#DC0015] cursor-pointer shrink-0"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="border-t border-neutral-200 p-4 space-y-3 bg-neutral-50 shrink-0">
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-xs text-neutral-600 mb-1">ছাড় (৳)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="any"
+                      value={discountInput}
+                      onChange={(e) => setDiscountInput(e.target.value)}
+                      placeholder="০"
+                      className="w-full px-3 py-2 text-sm rounded-lg border border-neutral-300 bg-white tabular-nums focus:outline-none focus:border-[#DC0015]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs text-neutral-600 mb-1">পেমেন্ট</label>
+                    <select
+                      value={paymentMethod}
+                      onChange={(e) => setPaymentMethod(e.target.value as PaymentMethod)}
+                      className="w-full px-2.5 py-2 text-sm rounded-lg border border-neutral-300 bg-white focus:outline-none focus:border-[#DC0015]"
+                    >
+                      <option value="cash">নগদ</option>
+                      <option value="bkash">বিকাশ</option>
+                      <option value="nagad">নগদ অ্যাপ</option>
+                      <option value="card">কার্ড</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs text-neutral-600 mb-1">
+                    প্রাপ্ত টাকা (৳)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    value={paidInput}
+                    onChange={(e) => setPaidInput(e.target.value)}
+                    placeholder={String(total)}
+                    className="w-full px-3 py-2 text-sm rounded-lg border border-neutral-300 bg-white tabular-nums focus:outline-none focus:border-[#DC0015]"
+                  />
+                </div>
+
+                <div className="space-y-1 text-sm pt-1">
+                  <div className="flex justify-between text-neutral-600">
+                    <span>উপ-মোট</span>
+                    <span className="tabular-nums">{formatTaka(subtotal)}</span>
+                  </div>
+                  <div className="flex justify-between text-lg font-bold text-neutral-900">
+                    <span>সর্বমোট</span>
+                    <span className="tabular-nums">{formatTaka(total)}</span>
+                  </div>
+                  <div className="flex justify-between text-xs text-neutral-600">
+                    <span>ফেরত</span>
+                    <span className="tabular-nums font-medium">{formatTaka(change)}</span>
+                  </div>
+                </div>
+
+                {billError && <p className="text-xs text-[#DC0015]">{billError}</p>}
+
+                <button
+                  type="button"
+                  onClick={completeSale}
+                  className="w-full py-2.5 px-4 rounded-lg bg-[#DC0015] hover:bg-[#B80012] text-white text-sm font-semibold transition-colors cursor-pointer"
+                >
+                  বিল সম্পন্ন করুন
+                </button>
               </div>
-            )}
+            </section>
           </div>
-
-          {/* Desktop Bill Sidebar */}
-          <aside className="hidden lg:block w-96 border-l border-neutral-200 h-[calc(100vh-4rem)] sticky top-16 shrink-0">
-            {billPanelContent}
-          </aside>
-
-          {/* Mobile Sticky Bill Bar */}
-          <div className="lg:hidden fixed bottom-0 inset-x-0 z-20 p-3 bg-white border-t border-neutral-200">
-            <button
-              type="button"
-              onClick={() => setMobileBillOpen(true)}
-              className="w-full py-2.5 px-4 rounded-lg bg-[#DC0015] hover:bg-[#B80012] text-white text-sm font-semibold flex items-center justify-between cursor-pointer"
-            >
-              <span>বিল ({toBnNumber(billCount)})</span>
-              <span className="tabular-nums">{formatTaka(total)}</span>
-            </button>
-          </div>
-
-          {/* Mobile Bill Sheet */}
-          {mobileBillOpen && (
-            <div className="lg:hidden fixed inset-0 z-40 flex justify-end">
-              <button
-                type="button"
-                aria-label="বন্ধ করুন"
-                onClick={() => setMobileBillOpen(false)}
-                className="fixed inset-0 bg-black/40 cursor-pointer"
-              />
-              <div className="relative w-full max-w-md h-full bg-white shadow-xl">
-                {billPanelContent}
-              </div>
-            </div>
-          )}
-        </div>
+        </main>
       ) : (
         <main className="flex-1 p-4 sm:p-6 max-w-5xl w-full mx-auto">
           {sales.length === 0 ? (
@@ -566,6 +647,46 @@ export function PosPage() {
             </div>
           )}
         </main>
+      )}
+
+      {/* Camera Barcode Scanner Modal */}
+      {scannerOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+          <div className="w-full max-w-sm bg-white rounded-xl overflow-hidden border border-neutral-200">
+            <div className="flex items-center justify-between px-4 py-3 border-b border-neutral-200">
+              <h2 className="text-base font-semibold text-neutral-900">বারকোড স্ক্যান</h2>
+              <button
+                type="button"
+                onClick={closeScanner}
+                aria-label="বন্ধ করুন"
+                className="p-1.5 text-neutral-500 hover:text-neutral-900 rounded-md hover:bg-neutral-100 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-4 space-y-3">
+              <div className="relative aspect-[4/3] w-full rounded-lg bg-neutral-900 overflow-hidden">
+                <video
+                  ref={videoRef}
+                  playsInline
+                  muted
+                  className="w-full h-full object-cover"
+                />
+                <div className="pointer-events-none absolute inset-x-6 top-1/2 -translate-y-1/2 h-24 border-2 border-[#DC0015] rounded-lg" />
+              </div>
+              {scannerError && (
+                <p className="text-xs text-[#DC0015] text-center">{scannerError}</p>
+              )}
+              <button
+                type="button"
+                onClick={closeScanner}
+                className="w-full py-2.5 rounded-lg border border-neutral-300 text-sm font-medium text-neutral-800 hover:bg-neutral-50 cursor-pointer"
+              >
+                বন্ধ করুন
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       <ReceiptModal sale={receiptSale} onClose={() => setReceiptSale(null)} />

@@ -61,13 +61,13 @@ function CategoryCarousel({
 
       <div
         ref={scrollerRef}
-        className="flex gap-3 sm:gap-4 overflow-x-auto no-scrollbar snap-x snap-mandatory scroll-smooth pb-1 -mx-4 px-4 sm:mx-0 sm:px-0"
+        className="flex gap-2.5 sm:gap-3.5 overflow-x-auto no-scrollbar snap-x snap-mandatory scroll-smooth pb-1 -mx-4 px-4 sm:mx-0 sm:px-0"
       >
         {items.map((product) => (
           <Link
             key={product.id}
             to={`/product/${product.id}`}
-            className="w-[45%] sm:w-[230px] md:w-[240px] shrink-0 snap-start flex flex-col border border-neutral-200 rounded-xl bg-white overflow-hidden transition-transform duration-150 hover:-translate-y-0.5 hover:border-neutral-300"
+            className="w-[34%] sm:w-[155px] md:w-[165px] shrink-0 snap-start flex flex-col border border-neutral-200 rounded-lg bg-white overflow-hidden transition-transform duration-150 hover:-translate-y-0.5 hover:border-neutral-300"
           >
             <div className="aspect-[4/3] w-full bg-neutral-100 overflow-hidden">
               <ProductThumb
@@ -76,11 +76,11 @@ function CategoryCarousel({
                 className="w-full h-full"
               />
             </div>
-            <div className="p-3 sm:p-3.5 flex flex-col gap-1">
-              <h3 className="text-sm sm:text-base font-semibold text-neutral-900 line-clamp-2 min-h-[2.4rem]">
+            <div className="p-2 sm:p-2.5 flex flex-col gap-0.5">
+              <h3 className="text-xs sm:text-sm font-semibold text-neutral-900 line-clamp-2 min-h-[2rem] leading-snug">
                 {product.name}
               </h3>
-              <div className="text-sm sm:text-base font-bold text-[#DC0015] tabular-nums">
+              <div className="text-xs sm:text-sm font-bold text-[#DC0015] tabular-nums">
                 {formatTaka(product.price)}
               </div>
             </div>
@@ -140,17 +140,17 @@ export function ShopPage() {
     <div className="min-h-screen flex flex-col bg-white text-neutral-900 overflow-x-hidden pt-16">
       {/* Header */}
       <header className="fixed top-0 inset-x-0 z-30 bg-white/95 backdrop-blur border-b border-neutral-200">
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4 sm:gap-8">
+        <div className="max-w-5xl mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-8">
           <Link
             to="/"
             onClick={() => {
               setActiveCategory('সব');
               setSearch('');
             }}
-            className="flex items-center gap-2.5 whitespace-nowrap shrink-0"
+            className="flex items-center gap-2 sm:gap-2.5 whitespace-nowrap min-w-0 shrink-0"
           >
-            <BrandLogo size="md" />
-            <span className="text-lg font-bold tracking-tight text-neutral-900">
+            <BrandLogo size="sm" className="sm:w-9 sm:h-9" />
+            <span className="text-sm sm:text-lg font-bold tracking-tight text-neutral-900">
               স্বপ্ন সুপার শপ
             </span>
           </Link>
@@ -165,7 +165,7 @@ export function ShopPage() {
             </button>
           </nav>
 
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             {!user ? (
               <Link
                 to="/login"
@@ -174,7 +174,17 @@ export function ShopPage() {
                 লগইন
               </Link>
             ) : (
-              <UserProfileChip user={user} />
+              <>
+                {user.role === 'cashier' && (
+                  <Link
+                    to="/pos"
+                    className="px-3 py-1.5 rounded-lg bg-[#DC0015] hover:bg-[#B80012] text-white text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
+                  >
+                    POS
+                  </Link>
+                )}
+                <UserProfileChip user={user} />
+              </>
             )}
           </div>
         </div>
