@@ -12,11 +12,15 @@ import {
 } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { compressImageFile, getRoleLabel } from '../utils/bn';
+import { useSafeBack } from '../utils/navigation';
 import { BrandLogo } from '../components/BrandLogo';
 
 export function ProfilePage() {
   const { user, logout, updateUserProfile } = useStore();
   const navigate = useNavigate();
+  const backTarget =
+    user?.role === 'super_admin' ? '/admin' : user?.role === 'cashier' ? '/pos' : '/';
+  const goBack = useSafeBack(backTarget);
 
   const [name, setName] = useState(user?.name ?? '');
   const [savedMessage, setSavedMessage] = useState('');
@@ -59,25 +63,23 @@ export function ProfilePage() {
     navigate('/', { replace: true });
   };
 
-  const backTarget =
-    user.role === 'super_admin' ? '/admin' : user.role === 'cashier' ? '/pos' : '/';
-
   return (
-    <div className="min-h-screen flex flex-col bg-neutral-50 text-neutral-900">
-      <header className="sticky top-0 z-20 h-16 bg-white border-b border-neutral-200">
+    <div className="min-h-screen flex flex-col bg-neutral-50 text-neutral-900 pt-16">
+      <header className="fixed top-0 inset-x-0 z-30 h-16 bg-white border-b border-neutral-200">
         <div className="max-w-3xl mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-4">
           <Link to="/" className="flex items-center gap-2.5 whitespace-nowrap shrink-0">
             <BrandLogo size="sm" />
             <span className="text-base font-bold text-neutral-900">স্বপ্ন সুপার শপ</span>
           </Link>
 
-          <Link
-            to={backTarget}
-            className="inline-flex items-center gap-1.5 text-sm font-medium text-neutral-600 hover:text-neutral-900 transition-colors whitespace-nowrap shrink-0"
+          <button
+            type="button"
+            onClick={goBack}
+            className="inline-flex items-center gap-1.5 text-sm font-medium text-neutral-600 hover:text-neutral-900 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <ArrowLeft className="w-4 h-4" />
             <span>ফিরে যান</span>
-          </Link>
+          </button>
         </div>
       </header>
 

@@ -5,6 +5,7 @@ import { LoginPage } from './pages/LoginPage';
 import { AdminPage } from './pages/AdminPage';
 import { PosPage } from './pages/PosPage';
 import { ProfilePage } from './pages/ProfilePage';
+import { ProductDetailPage } from './pages/ProductDetailPage';
 
 export default function App() {
   return (
@@ -12,6 +13,7 @@ export default function App() {
       <BrowserRouter>
         <Routes>
           <Route path="/" element={<ShopPage />} />
+          <Route path="/product/:id" element={<ProductDetailPage />} />
           <Route path="/login" element={<LoginPage />} />
           <Route path="/admin" element={<AdminPage />} />
           <Route path="/pos" element={<PosPage />} />

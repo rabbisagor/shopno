@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
-import { Link, Navigate } from 'react-router-dom';
+import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import {
+  ArrowLeft,
   LayoutDashboard,
   Minus,
   Plus,
@@ -19,6 +20,7 @@ import {
   getPaymentMethodLabel,
   toBnNumber,
 } from '../utils/bn';
+import { useSafeBack } from '../utils/navigation';
 import { BrandLogo } from '../components/BrandLogo';
 import { ProductThumb } from '../components/ProductThumb';
 import { ReceiptModal } from '../components/ReceiptModal';
@@ -28,8 +30,14 @@ type PosTab = 'billing' | 'history';
 
 export function PosPage() {
   const { user, products, categories, sales, createPosSale } = useStore();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const goBack = useSafeBack('/');
 
-  const [tab, setTab] = useState<PosTab>('billing');
+  const tab: PosTab = searchParams.get('tab') === 'history' ? 'history' : 'billing';
+  const setTab = (next: PosTab) => {
+    if (next === tab) return;
+    setSearchParams(next === 'billing' ? {} : { tab: next }, { replace: false });
+  };
   const [search, setSearch] = useState('');
   const [activeCategory, setActiveCategory] = useState('সব');
   const [billItems, setBillItems] = useState<CartItem[]>([]);
@@ -326,11 +334,19 @@ export function PosPage() {
   );
 
   return (
-    <div className="min-h-screen flex flex-col bg-neutral-50 text-neutral-900 overflow-x-hidden">
+    <div className="min-h-screen flex flex-col bg-neutral-50 text-neutral-900 overflow-x-hidden pt-[108px] sm:pt-16">
       {/* Header */}
-      <header className="sticky top-0 z-30 bg-white border-b border-neutral-200">
+      <header className="fixed top-0 inset-x-0 z-30 bg-white border-b border-neutral-200">
         <div className="h-14 sm:h-16 px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-4 max-w-full">
-          <div className="flex items-center gap-2 min-w-0 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 shrink-0">
+            <button
+              type="button"
+              onClick={goBack}
+              aria-label="ফিরে যান"
+              className="p-2 -ml-1 text-neutral-600 hover:text-neutral-900 hover:bg-neutral-100 rounded-lg shrink-0 cursor-pointer"
+            >
+              <ArrowLeft className="w-4 h-4 sm:w-5 sm:h-5" />
+            </button>
             <BrandLogo size="sm" />
             <span className="font-bold text-sm sm:text-base text-neutral-900 whitespace-nowrap">
               পিওএস

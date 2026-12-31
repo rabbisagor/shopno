@@ -1,12 +1,14 @@
 import { FormEvent, useState } from 'react';
-import { Link, Navigate, useNavigate } from 'react-router-dom';
+import { Navigate, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Eye, EyeOff } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
+import { useSafeBack } from '../utils/navigation';
 import { BrandLogo } from '../components/BrandLogo';
 
 export function LoginPage() {
   const { user, login } = useStore();
   const navigate = useNavigate();
+  const goBack = useSafeBack('/');
 
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -32,18 +34,21 @@ export function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-neutral-50 text-neutral-900">
-      <div className="p-4 sm:p-6">
-        <Link
-          to="/"
-          className="inline-flex items-center gap-1.5 text-sm font-medium text-neutral-600 hover:text-neutral-900 transition-colors"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          শপে ফিরুন
-        </Link>
-      </div>
+    <div className="min-h-screen flex flex-col bg-neutral-50 text-neutral-900 pt-14 sm:pt-16">
+      <header className="fixed top-0 inset-x-0 z-30 h-14 sm:h-16 bg-white border-b border-neutral-200">
+        <div className="max-w-5xl mx-auto h-full px-4 sm:px-6 flex items-center justify-between">
+          <button
+            type="button"
+            onClick={goBack}
+            className="inline-flex items-center gap-1.5 text-sm font-medium text-neutral-600 hover:text-neutral-900 transition-colors cursor-pointer"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>ফিরে যান</span>
+          </button>
+        </div>
+      </header>
 
-      <main className="flex-1 flex items-center justify-center px-4 pb-16">
+      <main className="flex-1 flex items-center justify-center px-4 py-8">
         <div className="w-full max-w-sm bg-white border border-neutral-200 rounded-2xl p-6 sm:p-8">
           <div className="flex flex-col items-center text-center gap-3 mb-7">
             <BrandLogo size="lg" />

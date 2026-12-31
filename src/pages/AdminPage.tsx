@@ -1,5 +1,5 @@
 import { ChangeEvent, FormEvent, useMemo, useState } from 'react';
-import { Link, Navigate, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   LayoutDashboard,
   Package,
@@ -34,6 +34,7 @@ import { ReceiptModal } from '../components/ReceiptModal';
 import { UserProfileChip } from '../components/UserProfileChip';
 
 type AdminTab = 'overview' | 'products' | 'categories' | 'orders' | 'sales' | 'users';
+const VALID_ADMIN_TABS: AdminTab[] = ['overview', 'products', 'categories', 'orders', 'sales', 'users'];
 
 const UNIT_OPTIONS = ['পিস', 'কেজি', 'গ্রাম', 'লিটার', 'প্যাকেট', 'ডজন', 'বোতল'];
 
@@ -53,8 +54,14 @@ export function AdminPage() {
     sales,
   } = useStore();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
 
-  const [tab, setTab] = useState<AdminTab>('overview');
+  const rawTab = searchParams.get('tab') as AdminTab | null;
+  const tab: AdminTab = rawTab && VALID_ADMIN_TABS.includes(rawTab) ? rawTab : 'overview';
+  const setTab = (next: AdminTab) => {
+    if (next === tab) return;
+    setSearchParams(next === 'overview' ? {} : { tab: next }, { replace: false });
+  };
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   // Product form modal
@@ -308,8 +315,8 @@ export function AdminPage() {
       </aside>
 
       {/* Main Content */}
-      <div className="flex-1 min-w-0 flex flex-col">
-        <header className="sticky top-0 z-20 h-14 sm:h-16 bg-white border-b border-neutral-200 px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-4">
+      <div className="flex-1 min-w-0 flex flex-col pt-14 sm:pt-16">
+        <header className="fixed top-0 inset-x-0 lg:left-64 z-20 h-14 sm:h-16 bg-white border-b border-neutral-200 px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-4">
           <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <button
               type="button"

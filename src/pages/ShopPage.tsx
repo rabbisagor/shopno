@@ -1,12 +1,95 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { PackageOpen, Search } from 'lucide-react';
+import { ChevronLeft, ChevronRight, PackageOpen, Search } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import type { Product } from '../types';
 import { formatTaka, toBnNumber } from '../utils/bn';
 import { BrandLogo } from '../components/BrandLogo';
 import { ProductThumb } from '../components/ProductThumb';
 import { UserProfileChip } from '../components/UserProfileChip';
+
+function CategoryCarousel({
+  category,
+  items,
+}: {
+  category: string;
+  items: Product[];
+}) {
+  const scrollerRef = useRef<HTMLDivElement | null>(null);
+
+  const scrollByAmount = (direction: 'left' | 'right') => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    const distance = Math.max(240, Math.round(el.clientWidth * 0.75));
+    el.scrollBy({
+      left: direction === 'left' ? -distance : distance,
+      behavior: 'smooth',
+    });
+  };
+
+  return (
+    <section className="space-y-3.5">
+      <div className="flex items-center justify-between gap-4 pb-2 border-b border-neutral-200">
+        <div className="flex items-baseline gap-2.5 min-w-0">
+          <h2 className="text-lg sm:text-xl font-bold text-neutral-900 truncate">
+            {category}
+          </h2>
+          <span className="text-xs text-neutral-500 tabular-nums shrink-0">
+            {toBnNumber(items.length)}টি
+          </span>
+        </div>
+
+        <div className="hidden sm:flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => scrollByAmount('left')}
+            aria-label="বামে স্ক্রোল করুন"
+            className="p-1.5 rounded-lg border border-neutral-200 text-neutral-600 hover:text-neutral-900 hover:bg-neutral-50 transition-colors cursor-pointer"
+          >
+            <ChevronLeft className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => scrollByAmount('right')}
+            aria-label="ডানে স্ক্রোল করুন"
+            className="p-1.5 rounded-lg border border-neutral-200 text-neutral-600 hover:text-neutral-900 hover:bg-neutral-50 transition-colors cursor-pointer"
+          >
+            <ChevronRight className="w-4 h-4" />
+          </button>
+        </div>
+      </div>
+
+      <div
+        ref={scrollerRef}
+        className="flex gap-3 sm:gap-4 overflow-x-auto no-scrollbar snap-x snap-mandatory scroll-smooth pb-1 -mx-4 px-4 sm:mx-0 sm:px-0"
+      >
+        {items.map((product) => (
+          <Link
+            key={product.id}
+            to={`/product/${product.id}`}
+            className="w-[45%] sm:w-[230px] md:w-[240px] shrink-0 snap-start flex flex-col border border-neutral-200 rounded-xl bg-white overflow-hidden transition-transform duration-150 hover:-translate-y-0.5 hover:border-neutral-300"
+          >
+            <div className="aspect-[4/3] w-full bg-neutral-100 overflow-hidden">
+              <ProductThumb
+                src={product.image}
+                alt={product.name}
+                className="w-full h-full"
+              />
+            </div>
+            <div className="p-3 sm:p-3.5 flex flex-col gap-1">
+              <h3 className="text-sm sm:text-base font-semibold text-neutral-900 line-clamp-2 min-h-[2.4rem]">
+                {product.name}
+              </h3>
+              <div className="text-sm sm:text-base font-bold text-[#DC0015] tabular-nums">
+                {formatTaka(product.price)}
+              </div>
+            </div>
+          </Link>
+        ))}
+      </div>
+    </section>
+  );
+}
 
 export function ShopPage() {
   const { products, categories, user } = useStore();
@@ -54,9 +137,9 @@ export function ShopPage() {
   }, [filteredProducts, categories]);
 
   return (
-    <div className="min-h-screen flex flex-col bg-white text-neutral-900">
+    <div className="min-h-screen flex flex-col bg-white text-neutral-900 overflow-x-hidden pt-16">
       {/* Header */}
-      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-neutral-200">
+      <header className="fixed top-0 inset-x-0 z-30 bg-white/95 backdrop-blur border-b border-neutral-200">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4 sm:gap-8">
           <Link
             to="/"
@@ -113,7 +196,7 @@ export function ShopPage() {
             </div>
 
             {categories.length > 0 && (
-              <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1 sm:pb-0">
                 <button
                   type="button"
                   onClick={() => setActiveCategory('সব')}
@@ -168,41 +251,11 @@ export function ShopPage() {
         ) : (
           <div className="space-y-8 sm:space-y-10">
             {groupedByCategory.map((group) => (
-              <section key={group.category} className="space-y-4">
-                <div className="flex items-baseline justify-between gap-4 pb-2 border-b border-neutral-200">
-                  <h2 className="text-lg sm:text-xl font-bold text-neutral-900">
-                    {group.category}
-                  </h2>
-                  <span className="text-xs text-neutral-500 tabular-nums shrink-0">
-                    {toBnNumber(group.items.length)}টি পণ্য
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3 sm:gap-5">
-                  {group.items.map((product) => (
-                    <article
-                      key={product.id}
-                      className="flex flex-col border border-neutral-200 rounded-xl bg-white overflow-hidden"
-                    >
-                      <div className="aspect-[4/3] w-full bg-neutral-100 overflow-hidden">
-                        <ProductThumb
-                          src={product.image}
-                          alt={product.name}
-                          className="w-full h-full"
-                        />
-                      </div>
-                      <div className="p-3 sm:p-4 flex flex-col gap-1">
-                        <h3 className="text-sm sm:text-base font-semibold text-neutral-900 line-clamp-2">
-                          {product.name}
-                        </h3>
-                        <div className="text-sm sm:text-base font-bold text-[#DC0015] tabular-nums">
-                          {formatTaka(product.price)}
-                        </div>
-                      </div>
-                    </article>
-                  ))}
-                </div>
-              </section>
+              <CategoryCarousel
+                key={group.category}
+                category={group.category}
+                items={group.items}
+              />
             ))}
           </div>
         )}
