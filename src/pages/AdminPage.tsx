@@ -133,7 +133,7 @@ export function AdminPage() {
     return <Navigate to="/login" replace />;
   }
   if (user.role !== 'super_admin') {
-    return <Navigate to="/pos" replace />;
+    return <Navigate to={user.role === 'cashier' ? '/pos' : '/'} replace />;
   }
 
   const openAddProduct = () => {

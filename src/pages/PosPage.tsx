@@ -146,6 +146,9 @@ export function PosPage() {
   if (!user) {
     return <Navigate to="/login" replace />;
   }
+  if (user.role !== 'cashier' && user.role !== 'super_admin') {
+    return <Navigate to="/" replace />;
+  }
 
   const rawDiscountNum = Math.max(0, Number(discountInput) || 0);
   const discount =
