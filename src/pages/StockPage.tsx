@@ -1,13 +1,10 @@
 import { ChangeEvent, FormEvent, useMemo, useState } from 'react';
-import { Link, Navigate, useNavigate } from 'react-router-dom';
+import { Navigate } from 'react-router-dom';
 import {
-  Calculator,
-  LogOut,
   Minus,
   Pencil,
   Plus,
   Search,
-  Store,
   Trash2,
   Upload,
   X,
@@ -15,16 +12,14 @@ import {
 import { useStore } from '../context/StoreContext';
 import type { Product } from '../types';
 import { compressImageFile, formatTaka, toBnNumber } from '../utils/bn';
-import { BrandLogo } from '../components/BrandLogo';
+import { AdminHeader } from '../components/AdminHeaderMenu';
 import { ProductThumb } from '../components/ProductThumb';
-import { OffersManager } from '../components/OffersManager';
 
 const UNIT_OPTIONS = ['পিস', 'কেজি', 'গ্রাম', 'লিটার', 'প্যাকেট', 'ডজন', 'বোতল'];
 
 export function StockPage() {
   const {
     user,
-    logout,
     products,
     categories,
     addProduct,
@@ -32,13 +27,10 @@ export function StockPage() {
     adjustStock,
     deleteProduct,
   } = useStore();
-  const navigate = useNavigate();
 
   const [search, setSearch] = useState('');
   const [catFilter, setCatFilter] = useState('all');
   const [onlyLowStock, setOnlyLowStock] = useState(false);
-  const [activeTab, setActiveTab] = useState<'stock' | 'offers'>('stock');
-  const [offerModalOpen, setOfferModalOpen] = useState(false);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Product | null>(null);
@@ -153,99 +145,11 @@ export function StockPage() {
     setModalOpen(false);
   };
 
-  const handleLogout = () => {
-    logout();
-    navigate('/login', { replace: true });
-  };
-
   return (
     <div className="min-h-screen flex flex-col bg-neutral-50 text-neutral-900 pt-16">
-      <header className="fixed top-0 inset-x-0 z-30 h-16 bg-white border-b border-neutral-200">
-        <div className="max-w-6xl mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <Link to="/" className="shrink-0">
-              <BrandLogo size="sm" />
-            </Link>
-            <h1 className="text-base sm:text-lg font-bold text-neutral-900 truncate">স্টক</h1>
-          </div>
-
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            {isAdmin && (
-              <button
-                type="button"
-                onClick={activeTab === 'offers' ? () => setOfferModalOpen(true) : openAdd}
-                className="inline-flex items-center gap-1.5 p-2 sm:px-3.5 sm:py-2 rounded-lg bg-[#DC0015] hover:bg-[#B80012] text-white text-sm font-medium whitespace-nowrap cursor-pointer"
-              >
-                <Plus className="w-4 h-4" />
-                <span className="hidden sm:inline">
-                  {activeTab === 'offers' ? 'নতুন অফার' : 'নতুন পণ্য'}
-                </span>
-              </button>
-            )}
-            <Link
-              to="/pos"
-              className="p-2 sm:px-3 sm:py-2 rounded-lg border border-neutral-200 hover:bg-neutral-50 text-neutral-700 inline-flex items-center gap-1.5 text-xs font-medium whitespace-nowrap"
-              title="POS"
-            >
-              <Calculator className="w-4 h-4" />
-              <span className="hidden md:inline">POS</span>
-            </Link>
-            <Link
-              to="/"
-              className="p-2 sm:px-3 sm:py-2 rounded-lg border border-neutral-200 hover:bg-neutral-50 text-neutral-700 inline-flex items-center gap-1.5 text-xs font-medium whitespace-nowrap"
-              title="শপ"
-            >
-              <Store className="w-4 h-4" />
-              <span className="hidden md:inline">শপ</span>
-            </Link>
-            <button
-              type="button"
-              onClick={handleLogout}
-              aria-label="লগআউট"
-              className="p-2 rounded-lg border border-neutral-200 hover:bg-red-50 hover:text-[#DC0015] text-neutral-700 cursor-pointer"
-            >
-              <LogOut className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-      </header>
+      <AdminHeader title="স্টক" />
 
       <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 space-y-5">
-        {isAdmin && (
-          <div className="inline-flex p-1 rounded-xl bg-white border border-neutral-200 gap-1">
-            <button
-              type="button"
-              onClick={() => setActiveTab('stock')}
-              className={`px-4 py-1.5 rounded-lg text-sm font-medium transition-colors cursor-pointer ${
-                activeTab === 'stock'
-                  ? 'bg-neutral-900 text-white'
-                  : 'text-neutral-600 hover:text-neutral-900'
-              }`}
-            >
-              পণ্য ও স্টক
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('offers')}
-              className={`px-4 py-1.5 rounded-lg text-sm font-medium transition-colors cursor-pointer ${
-                activeTab === 'offers'
-                  ? 'bg-[#DC0015] text-white'
-                  : 'text-neutral-600 hover:text-neutral-900'
-              }`}
-            >
-              অফার সমূহ
-            </button>
-          </div>
-        )}
-
-        {isAdmin && activeTab === 'offers' ? (
-          <OffersManager
-            modalOpen={offerModalOpen}
-            onCloseModal={() => setOfferModalOpen(false)}
-            onOpenNew={() => setOfferModalOpen(true)}
-          />
-        ) : (
-          <>
         {/* KPI Row */}
         <section className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
           <div className="bg-white border border-neutral-200 rounded-xl p-4 sm:p-5">
@@ -309,6 +213,16 @@ export function StockPage() {
           >
             কম স্টক ({toBnNumber(stats.lowStock)})
           </button>
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={openAdd}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#DC0015] hover:bg-[#B80012] text-white text-sm font-medium whitespace-nowrap cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>নতুন পণ্য</span>
+            </button>
+          )}
         </div>
 
         {/* Mobile Cards */}
@@ -470,8 +384,6 @@ export function StockPage() {
             </table>
           </div>
         </div>
-          </>
-        )}
       </main>
 
       {/* Add/Edit Product Modal */}

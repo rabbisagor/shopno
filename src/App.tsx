@@ -2,8 +2,13 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { StoreProvider } from './context/StoreContext';
 import { ShopPage } from './pages/ShopPage';
 import { LoginPage } from './pages/LoginPage';
+import { AdminDashboardPage } from './pages/AdminDashboardPage';
 import { PosPage } from './pages/PosPage';
 import { StockPage } from './pages/StockPage';
+import { CustomersPage } from './pages/CustomersPage';
+import { CashiersPage } from './pages/CashiersPage';
+import { OffersPage } from './pages/OffersPage';
+import { SuppliersPage } from './pages/SuppliersPage';
 
 export default function App() {
   return (
@@ -12,8 +17,13 @@ export default function App() {
         <Routes>
           <Route path="/" element={<ShopPage />} />
           <Route path="/login" element={<LoginPage />} />
+          <Route path="/admin" element={<AdminDashboardPage />} />
           <Route path="/pos" element={<PosPage />} />
           <Route path="/stock" element={<StockPage />} />
+          <Route path="/customers" element={<CustomersPage />} />
+          <Route path="/cashiers" element={<CashiersPage />} />
+          <Route path="/offers" element={<OffersPage />} />
+          <Route path="/suppliers" element={<SuppliersPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </BrowserRouter>

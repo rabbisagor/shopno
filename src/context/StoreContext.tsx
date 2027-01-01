@@ -8,9 +8,11 @@ import type {
   PosSale,
   Product,
   SaleItem,
+  Supplier,
 } from '../types';
 import { INITIAL_CATEGORIES, INITIAL_PRODUCTS } from '../data/catalog';
 import { INITIAL_OFFERS } from '../data/offers';
+import { INITIAL_SUPPLIERS } from '../data/suppliers';
 
 export const POINTS_PER_TAKA_REDEEM = 1000;
 
@@ -29,6 +31,8 @@ const STORAGE_KEYS = {
   seeded: 'shopno_v4_catalog_seeded',
   offers: 'shopno_v4_offers',
   offersSeeded: 'shopno_v4_offers_seeded',
+  suppliers: 'shopno_v4_suppliers',
+  suppliersSeeded: 'shopno_v4_suppliers_seeded',
 };
 
 function readStorage<T>(key: string, fallback: T): T {
@@ -59,6 +63,10 @@ interface StoreContextValue {
   logout: () => void;
 
   accounts: AccountRecord[];
+  addAccount: (input: AccountRecord) => { ok: boolean; error?: string };
+  updateAccount: (originalUsername: string, patch: Partial<Omit<AccountRecord, 'username'>> & { username?: string }) => { ok: boolean; error?: string };
+  deleteAccount: (username: string) => void;
+
   products: Product[];
   addProduct: (input: Omit<Product, 'id' | 'createdAt'>) => void;
   updateProduct: (id: string, input: Omit<Product, 'id' | 'createdAt'>) => void;
@@ -74,6 +82,11 @@ interface StoreContextValue {
   updateOffer: (id: string, input: Omit<Offer, 'id' | 'createdAt'>) => void;
   toggleOfferActive: (id: string) => void;
   deleteOffer: (id: string) => void;
+
+  suppliers: Supplier[];
+  addSupplier: (input: Omit<Supplier, 'id' | 'createdAt'>) => void;
+  updateSupplier: (id: string, input: Omit<Supplier, 'id' | 'createdAt'>) => void;
+  deleteSupplier: (id: string) => void;
 
   sales: PosSale[];
   createPosSale: (input: {
@@ -124,6 +137,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     }
     return readStorage<Offer[]>(STORAGE_KEYS.offers, []);
   });
+  const [suppliers, setSuppliers] = useState<Supplier[]>(() => {
+    const seeded = readStorage<boolean>(STORAGE_KEYS.suppliersSeeded, false);
+    if (!seeded) {
+      writeStorage(STORAGE_KEYS.suppliersSeeded, true);
+      writeStorage(STORAGE_KEYS.suppliers, INITIAL_SUPPLIERS);
+      return INITIAL_SUPPLIERS;
+    }
+    return readStorage<Supplier[]>(STORAGE_KEYS.suppliers, []);
+  });
   const [sales, setSales] = useState<PosSale[]>(() =>
     readStorage<PosSale[]>(STORAGE_KEYS.sales, [])
   );
@@ -133,6 +155,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => writeStorage(STORAGE_KEYS.products, products), [products]);
   useEffect(() => writeStorage(STORAGE_KEYS.categories, categories), [categories]);
   useEffect(() => writeStorage(STORAGE_KEYS.offers, offers), [offers]);
+  useEffect(() => writeStorage(STORAGE_KEYS.suppliers, suppliers), [suppliers]);
   useEffect(() => writeStorage(STORAGE_KEYS.sales, sales), [sales]);
 
   useEffect(() => {
@@ -144,6 +167,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       if (e.key === STORAGE_KEYS.categories)
         setCategories(readStorage(STORAGE_KEYS.categories, INITIAL_CATEGORIES));
       if (e.key === STORAGE_KEYS.offers) setOffers(readStorage(STORAGE_KEYS.offers, []));
+      if (e.key === STORAGE_KEYS.suppliers) setSuppliers(readStorage(STORAGE_KEYS.suppliers, []));
       if (e.key === STORAGE_KEYS.sales) setSales(readStorage(STORAGE_KEYS.sales, []));
     };
     window.addEventListener('storage', onStorage);
@@ -170,6 +194,70 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const logout = useCallback(() => {
     setUser(null);
+  }, []);
+
+  const addAccount = useCallback(
+    (input: AccountRecord): { ok: boolean; error?: string } => {
+      const uname = input.username.trim().toLowerCase();
+      if (!uname) return { ok: false, error: 'ইউজারনেম দিন' };
+      if (!input.password) return { ok: false, error: 'পাসওয়ার্ড দিন' };
+      if (accounts.some((a) => a.username.toLowerCase() === uname)) {
+        return { ok: false, error: 'এই ইউজারনেম আগেই আছে' };
+      }
+      setAccounts((prev) => [
+        {
+          ...input,
+          username: uname,
+          name: input.name.trim() || uname,
+          phone: input.phone?.trim() || undefined,
+          points: Math.max(0, Math.floor(input.points || 0)),
+        },
+        ...prev,
+      ]);
+      return { ok: true };
+    },
+    [accounts]
+  );
+
+  const updateAccount = useCallback(
+    (
+      originalUsername: string,
+      patch: Partial<Omit<AccountRecord, 'username'>> & { username?: string }
+    ): { ok: boolean; error?: string } => {
+      const nextUname = (patch.username ?? originalUsername).trim().toLowerCase();
+      if (!nextUname) return { ok: false, error: 'ইউজারনেম দিন' };
+      if (
+        nextUname !== originalUsername.toLowerCase() &&
+        accounts.some((a) => a.username.toLowerCase() === nextUname)
+      ) {
+        return { ok: false, error: 'এই ইউজারনেম আগেই ব্যবহৃত হচ্ছে' };
+      }
+      setAccounts((prev) =>
+        prev.map((a) =>
+          a.username.toLowerCase() === originalUsername.toLowerCase()
+            ? {
+                ...a,
+                ...patch,
+                username: nextUname,
+                name: (patch.name ?? a.name).trim() || nextUname,
+                phone: (patch.phone ?? a.phone)?.trim() || undefined,
+                points:
+                  patch.points !== undefined
+                    ? Math.max(0, Math.floor(patch.points))
+                    : a.points,
+              }
+            : a
+        )
+      );
+      return { ok: true };
+    },
+    [accounts]
+  );
+
+  const deleteAccount = useCallback((username: string) => {
+    setAccounts((prev) =>
+      prev.filter((a) => !(a.username.toLowerCase() === username.toLowerCase() && a.role !== 'super_admin'))
+    );
   }, []);
 
   const addCategory = useCallback(
@@ -237,6 +325,23 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const deleteOffer = useCallback((id: string) => {
     setOffers((prev) => prev.filter((o) => o.id !== id));
+  }, []);
+
+  const addSupplier = useCallback((input: Omit<Supplier, 'id' | 'createdAt'>) => {
+    const next: Supplier = {
+      ...input,
+      id: createId('sup'),
+      createdAt: new Date().toISOString(),
+    };
+    setSuppliers((prev) => [next, ...prev]);
+  }, []);
+
+  const updateSupplier = useCallback((id: string, input: Omit<Supplier, 'id' | 'createdAt'>) => {
+    setSuppliers((prev) => prev.map((s) => (s.id === id ? { ...s, ...input } : s)));
+  }, []);
+
+  const deleteSupplier = useCallback((id: string) => {
+    setSuppliers((prev) => prev.filter((s) => s.id !== id));
   }, []);
 
   const createPosSale = useCallback(
@@ -364,6 +469,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         login,
         logout,
         accounts,
+        addAccount,
+        updateAccount,
+        deleteAccount,
         products,
         addProduct,
         updateProduct,
@@ -377,6 +485,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         updateOffer,
         toggleOfferActive,
         deleteOffer,
+        suppliers,
+        addSupplier,
+        updateSupplier,
+        deleteSupplier,
         sales,
         createPosSale,
         refundPosSale,

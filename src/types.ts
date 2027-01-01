@@ -78,3 +78,15 @@ export interface Offer {
   createdAt: string;
 }
 
+export interface Supplier {
+  id: string;
+  name: string;
+  company: string;
+  phone: string;
+  address?: string;
+  productsNote?: string;
+  dueAmount: number;
+  createdAt: string;
+}
+
+

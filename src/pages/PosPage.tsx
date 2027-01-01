@@ -1,14 +1,11 @@
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, Navigate, useNavigate } from 'react-router-dom';
+import { Link, Navigate } from 'react-router-dom';
 import {
-  Boxes,
-  LogOut,
   Minus,
   Plus,
   Receipt,
   RotateCcw,
   ScanBarcode,
-  Store,
   Trash2,
   X,
 } from 'lucide-react';
@@ -21,6 +18,7 @@ import {
   toBnNumber,
 } from '../utils/bn';
 import { BrandLogo } from '../components/BrandLogo';
+import { AdminDrawerTrigger } from '../components/AdminHeaderMenu';
 import { ReceiptModal } from '../components/ReceiptModal';
 
 interface BillLine {
@@ -31,9 +29,8 @@ interface BillLine {
 type PosTab = 'billing' | 'history';
 
 export function PosPage() {
-  const { user, logout, accounts, products, sales, createPosSale, refundPosSale } =
+  const { user, accounts, products, sales, createPosSale, refundPosSale } =
     useStore();
-  const navigate = useNavigate();
   const barcodeRef = useRef<HTMLInputElement | null>(null);
 
   const [tab, setTab] = useState<PosTab>('billing');
@@ -215,17 +212,12 @@ export function PosPage() {
     setReceiptSale(sale);
   };
 
-  const handleLogout = () => {
-    logout();
-    navigate('/login', { replace: true });
-  };
-
   return (
     <div className="min-h-screen flex flex-col bg-neutral-50 text-neutral-900 pt-[108px] sm:pt-16">
       <header className="fixed top-0 inset-x-0 z-30 bg-white border-b border-neutral-200">
         <div className="max-w-6xl mx-auto h-14 sm:h-16 px-4 sm:px-6 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            <Link to="/" className="shrink-0">
+            <Link to={user.role === 'super_admin' ? '/admin' : '/pos'} className="shrink-0">
               <BrandLogo size="sm" />
             </Link>
             <h1 className="text-base sm:text-lg font-bold text-neutral-900 truncate">POS</h1>
@@ -256,32 +248,7 @@ export function PosPage() {
             </button>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            <Link
-              to="/stock"
-              className="p-2 sm:px-3 sm:py-1.5 rounded-lg border border-neutral-200 hover:bg-neutral-50 text-neutral-700 inline-flex items-center gap-1.5 text-xs font-medium whitespace-nowrap"
-              title="স্টক"
-            >
-              <Boxes className="w-4 h-4" />
-              <span className="hidden md:inline">স্টক</span>
-            </Link>
-            <Link
-              to="/"
-              className="p-2 sm:px-3 sm:py-1.5 rounded-lg border border-neutral-200 hover:bg-neutral-50 text-neutral-700 inline-flex items-center gap-1.5 text-xs font-medium whitespace-nowrap"
-              title="শপ"
-            >
-              <Store className="w-4 h-4" />
-              <span className="hidden md:inline">শপ</span>
-            </Link>
-            <button
-              type="button"
-              onClick={handleLogout}
-              aria-label="লগআউট"
-              className="p-2 rounded-lg border border-neutral-200 hover:bg-red-50 hover:text-[#DC0015] text-neutral-700 cursor-pointer"
-            >
-              <LogOut className="w-4 h-4" />
-            </button>
-          </div>
+          <AdminDrawerTrigger />
         </div>
 
         {/* Dedicated mobile tab bar */}
