@@ -13,7 +13,9 @@ export function ShopPage() {
   const [query, setQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
   const [activeProduct, setActiveProduct] = useState<Product | null>(null);
+  const [closingModal, setClosingModal] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const closeTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (searchOpen) {
@@ -21,6 +23,45 @@ export function ShopPage() {
       return () => window.clearTimeout(id);
     }
   }, [searchOpen]);
+
+  useEffect(() => {
+    if (!activeProduct) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeProductModal();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [activeProduct]);
+
+  useEffect(() => {
+    return () => {
+      if (closeTimerRef.current) window.clearTimeout(closeTimerRef.current);
+    };
+  }, []);
+
+  const openProductModal = (product: Product) => {
+    if (closeTimerRef.current) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+    setClosingModal(false);
+    setActiveProduct(product);
+  };
+
+  const closeProductModal = () => {
+    if (!activeProduct || closingModal) return;
+    setClosingModal(true);
+    closeTimerRef.current = window.setTimeout(() => {
+      setActiveProduct(null);
+      setClosingModal(false);
+      closeTimerRef.current = null;
+    }, 180);
+  };
 
   const activeOffers = useMemo(() => offers.filter((o) => o.active), [offers]);
 
@@ -117,8 +158,8 @@ export function ShopPage() {
               <button
                 key={product.id}
                 type="button"
-                onClick={() => setActiveProduct(product)}
-                className="group text-left bg-white border border-neutral-200 rounded-xl overflow-hidden flex flex-col hover:border-neutral-300 transition-colors cursor-pointer"
+                onClick={() => openProductModal(product)}
+                className="group text-left bg-white border border-neutral-200 rounded-xl overflow-hidden flex flex-col hover:border-neutral-300 active:scale-[0.98] transition-all cursor-pointer"
               >
                 <div className="aspect-square sm:aspect-[4/3] w-full overflow-hidden bg-white p-3 sm:p-4 border-b border-neutral-100 flex items-center justify-center">
                   <ProductThumb
@@ -159,14 +200,21 @@ export function ShopPage() {
         )}
       </main>
 
-      {/* Product Detail Modal */}
+      {/* Smooth Animated Product Popup Modal (tap anywhere outside to close) */}
       {activeProduct && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
-          onClick={() => setActiveProduct(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-label={activeProduct.name}
+          className={`fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-[2px] p-4 gpu-layer ${
+            closingModal ? 'anim-popup-bg-out' : 'anim-popup-bg-in'
+          }`}
+          onClick={closeProductModal}
         >
           <div
-            className="w-full max-w-md bg-white rounded-2xl border border-neutral-200 overflow-hidden max-h-[90dvh] flex flex-col"
+            className={`w-full max-w-md bg-white rounded-2xl border border-neutral-200 shadow-2xl overflow-hidden max-h-[90dvh] flex flex-col gpu-layer ${
+              closingModal ? 'anim-popup-card-out' : 'anim-popup-card-in'
+            }`}
             onClick={(e) => e.stopPropagation()}
           >
             <div className="relative aspect-[4/3] w-full bg-white p-5 border-b border-neutral-100 shrink-0 flex items-center justify-center">
@@ -177,9 +225,9 @@ export function ShopPage() {
               />
               <button
                 type="button"
-                onClick={() => setActiveProduct(null)}
+                onClick={closeProductModal}
                 aria-label="বন্ধ করুন"
-                className="absolute top-3 right-3 w-9 h-9 rounded-full bg-white/90 hover:bg-white border border-neutral-200 flex items-center justify-center text-neutral-700 cursor-pointer"
+                className="absolute top-3 right-3 w-9 h-9 rounded-full bg-white/95 hover:bg-neutral-100 border border-neutral-200 flex items-center justify-center text-neutral-700 cursor-pointer transition-colors"
               >
                 <X className="w-4 h-4" />
               </button>

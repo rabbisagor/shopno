@@ -26,8 +26,8 @@ interface NavItem {
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { to: '/sales-report', label: 'সেলস রিপোর্ট', icon: BarChart3, adminOnly: true },
   { to: '/dashboard', label: 'ড্যাশবোর্ড', icon: LayoutDashboard, adminOnly: true },
+  { to: '/sales-report', label: 'সেলস রিপোর্ট', icon: BarChart3, adminOnly: true },
   { to: '/pos', label: 'পিওএস', icon: Calculator },
   { to: '/stock', label: 'স্টক', icon: Boxes },
   { to: '/customers', label: 'কাস্টমার', icon: Users, adminOnly: true },

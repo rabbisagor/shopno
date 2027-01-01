@@ -403,6 +403,63 @@
   transform: translate3d(0, -2px, 0) scale(0.985);
 }
 
+/* Smooth GPU-composited product popup animations */
+@keyframes popupBackdropIn {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes popupBackdropOut {
+  0% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes popupCardIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 22px, 0) scale(0.92);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes popupCardOut {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.94);
+  }
+}
+
+.anim-popup-bg-in {
+  animation: popupBackdropIn 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.anim-popup-bg-out {
+  animation: popupBackdropOut 180ms ease-in both;
+}
+
+.anim-popup-card-in {
+  animation: popupCardIn 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.anim-popup-card-out {
+  animation: popupCardOut 180ms ease-in both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .anim-hero-title,
   .anim-hero-badge,
@@ -424,7 +481,11 @@
   .anim-dash-orb,
   .anim-dash-orb-alt,
   .anim-dash-ring,
-  .anim-dash-sheen {
+  .anim-dash-sheen,
+  .anim-popup-bg-in,
+  .anim-popup-bg-out,
+  .anim-popup-card-in,
+  .anim-popup-card-out {
     animation: none !important;
   }
 }
