@@ -3,12 +3,14 @@ import type {
   AccountRecord,
   AuthUser,
   DiscountType,
+  Offer,
   PaymentMethod,
   PosSale,
   Product,
   SaleItem,
 } from '../types';
 import { INITIAL_CATEGORIES, INITIAL_PRODUCTS } from '../data/catalog';
+import { INITIAL_OFFERS } from '../data/offers';
 
 export const POINTS_PER_TAKA_REDEEM = 1000;
 
@@ -25,6 +27,8 @@ const STORAGE_KEYS = {
   categories: 'shopno_v3_categories',
   sales: 'shopno_v3_sales',
   seeded: 'shopno_v4_catalog_seeded',
+  offers: 'shopno_v4_offers',
+  offersSeeded: 'shopno_v4_offers_seeded',
 };
 
 function readStorage<T>(key: string, fallback: T): T {
@@ -64,6 +68,12 @@ interface StoreContextValue {
   categories: string[];
   addCategory: (name: string) => boolean;
   deleteCategory: (name: string) => void;
+
+  offers: Offer[];
+  addOffer: (input: Omit<Offer, 'id' | 'createdAt'>) => void;
+  updateOffer: (id: string, input: Omit<Offer, 'id' | 'createdAt'>) => void;
+  toggleOfferActive: (id: string) => void;
+  deleteOffer: (id: string) => void;
 
   sales: PosSale[];
   createPosSale: (input: {
@@ -105,6 +115,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     const stored = readStorage<string[]>(STORAGE_KEYS.categories, []);
     return stored.length > 0 ? stored : INITIAL_CATEGORIES;
   });
+  const [offers, setOffers] = useState<Offer[]>(() => {
+    const seeded = readStorage<boolean>(STORAGE_KEYS.offersSeeded, false);
+    if (!seeded) {
+      writeStorage(STORAGE_KEYS.offersSeeded, true);
+      writeStorage(STORAGE_KEYS.offers, INITIAL_OFFERS);
+      return INITIAL_OFFERS;
+    }
+    return readStorage<Offer[]>(STORAGE_KEYS.offers, []);
+  });
   const [sales, setSales] = useState<PosSale[]>(() =>
     readStorage<PosSale[]>(STORAGE_KEYS.sales, [])
   );
@@ -113,6 +132,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => writeStorage(STORAGE_KEYS.accounts, accounts), [accounts]);
   useEffect(() => writeStorage(STORAGE_KEYS.products, products), [products]);
   useEffect(() => writeStorage(STORAGE_KEYS.categories, categories), [categories]);
+  useEffect(() => writeStorage(STORAGE_KEYS.offers, offers), [offers]);
   useEffect(() => writeStorage(STORAGE_KEYS.sales, sales), [sales]);
 
   useEffect(() => {
@@ -123,6 +143,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       if (e.key === STORAGE_KEYS.products) setProducts(readStorage(STORAGE_KEYS.products, []));
       if (e.key === STORAGE_KEYS.categories)
         setCategories(readStorage(STORAGE_KEYS.categories, INITIAL_CATEGORIES));
+      if (e.key === STORAGE_KEYS.offers) setOffers(readStorage(STORAGE_KEYS.offers, []));
       if (e.key === STORAGE_KEYS.sales) setSales(readStorage(STORAGE_KEYS.sales, []));
     };
     window.addEventListener('storage', onStorage);
@@ -195,6 +216,27 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const deleteProduct = useCallback((id: string) => {
     setProducts((prev) => prev.filter((p) => p.id !== id));
+  }, []);
+
+  const addOffer = useCallback((input: Omit<Offer, 'id' | 'createdAt'>) => {
+    const next: Offer = {
+      ...input,
+      id: createId('ofr'),
+      createdAt: new Date().toISOString(),
+    };
+    setOffers((prev) => [next, ...prev]);
+  }, []);
+
+  const updateOffer = useCallback((id: string, input: Omit<Offer, 'id' | 'createdAt'>) => {
+    setOffers((prev) => prev.map((o) => (o.id === id ? { ...o, ...input } : o)));
+  }, []);
+
+  const toggleOfferActive = useCallback((id: string) => {
+    setOffers((prev) => prev.map((o) => (o.id === id ? { ...o, active: !o.active } : o)));
+  }, []);
+
+  const deleteOffer = useCallback((id: string) => {
+    setOffers((prev) => prev.filter((o) => o.id !== id));
   }, []);
 
   const createPosSale = useCallback(
@@ -330,6 +372,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         categories,
         addCategory,
         deleteCategory,
+        offers,
+        addOffer,
+        updateOffer,
+        toggleOfferActive,
+        deleteOffer,
         sales,
         createPosSale,
         refundPosSale,

@@ -63,3 +63,18 @@ export interface PosSale {
   refundReason?: string;
   createdAt: string;
 }
+
+export type OfferTheme = 'crimson' | 'amber' | 'dark';
+
+export interface Offer {
+  id: string;
+  badge: string;
+  title: string;
+  subtitle: string;
+  highlightText: string;
+  theme: OfferTheme;
+  images: string[];
+  active: boolean;
+  createdAt: string;
+}
+

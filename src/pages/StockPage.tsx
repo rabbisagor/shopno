@@ -17,6 +17,7 @@ import type { Product } from '../types';
 import { compressImageFile, formatTaka, toBnNumber } from '../utils/bn';
 import { BrandLogo } from '../components/BrandLogo';
 import { ProductThumb } from '../components/ProductThumb';
+import { OffersManager } from '../components/OffersManager';
 
 const UNIT_OPTIONS = ['পিস', 'কেজি', 'গ্রাম', 'লিটার', 'প্যাকেট', 'ডজন', 'বোতল'];
 
@@ -36,6 +37,8 @@ export function StockPage() {
   const [search, setSearch] = useState('');
   const [catFilter, setCatFilter] = useState('all');
   const [onlyLowStock, setOnlyLowStock] = useState(false);
+  const [activeTab, setActiveTab] = useState<'stock' | 'offers'>('stock');
+  const [offerModalOpen, setOfferModalOpen] = useState(false);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Product | null>(null);
@@ -170,11 +173,13 @@ export function StockPage() {
             {isAdmin && (
               <button
                 type="button"
-                onClick={openAdd}
+                onClick={activeTab === 'offers' ? () => setOfferModalOpen(true) : openAdd}
                 className="inline-flex items-center gap-1.5 p-2 sm:px-3.5 sm:py-2 rounded-lg bg-[#DC0015] hover:bg-[#B80012] text-white text-sm font-medium whitespace-nowrap cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
-                <span className="hidden sm:inline">নতুন পণ্য</span>
+                <span className="hidden sm:inline">
+                  {activeTab === 'offers' ? 'নতুন অফার' : 'নতুন পণ্য'}
+                </span>
               </button>
             )}
             <Link
@@ -206,6 +211,41 @@ export function StockPage() {
       </header>
 
       <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 space-y-5">
+        {isAdmin && (
+          <div className="inline-flex p-1 rounded-xl bg-white border border-neutral-200 gap-1">
+            <button
+              type="button"
+              onClick={() => setActiveTab('stock')}
+              className={`px-4 py-1.5 rounded-lg text-sm font-medium transition-colors cursor-pointer ${
+                activeTab === 'stock'
+                  ? 'bg-neutral-900 text-white'
+                  : 'text-neutral-600 hover:text-neutral-900'
+              }`}
+            >
+              পণ্য ও স্টক
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('offers')}
+              className={`px-4 py-1.5 rounded-lg text-sm font-medium transition-colors cursor-pointer ${
+                activeTab === 'offers'
+                  ? 'bg-[#DC0015] text-white'
+                  : 'text-neutral-600 hover:text-neutral-900'
+              }`}
+            >
+              অফার সমূহ
+            </button>
+          </div>
+        )}
+
+        {isAdmin && activeTab === 'offers' ? (
+          <OffersManager
+            modalOpen={offerModalOpen}
+            onCloseModal={() => setOfferModalOpen(false)}
+            onOpenNew={() => setOfferModalOpen(true)}
+          />
+        ) : (
+          <>
         {/* KPI Row */}
         <section className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
           <div className="bg-white border border-neutral-200 rounded-xl p-4 sm:p-5">
@@ -430,6 +470,8 @@ export function StockPage() {
             </table>
           </div>
         </div>
+          </>
+        )}
       </main>
 
       {/* Add/Edit Product Modal */}
