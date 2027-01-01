@@ -89,4 +89,42 @@ export interface Supplier {
   createdAt: string;
 }
 
+export type CashEventType =
+  | 'drawer_open'
+  | 'drawer_close'
+  | 'counter_open'
+  | 'counter_close';
+
+export interface CashSession {
+  id: string;
+  cashierUsername: string;
+  cashierName: string;
+  floatCash: number;
+  status: 'open' | 'closed';
+  drawerOpen: boolean;
+  openedAt: string;
+  closedAt?: string;
+  expectedCash?: number;
+  countedCash?: number;
+  totalSales?: number;
+  cashSales?: number;
+}
+
+export interface CashEventLog {
+  id: string;
+  type: CashEventType;
+  cashierUsername: string;
+  cashierName: string;
+  sessionId: string;
+  amount?: number;
+  expectedCash?: number;
+  countedCash?: number;
+  totalSales?: number;
+  note?: string;
+  createdAt: string;
+  adminEmail: string;
+  readByAdmin?: boolean;
+}
+
+
 

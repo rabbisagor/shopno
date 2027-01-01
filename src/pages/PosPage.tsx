@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate } from 'react-router-dom';
 import {
+  Lock,
   Minus,
   Plus,
   Receipt,
@@ -20,6 +21,7 @@ import {
 import { BrandLogo } from '../components/BrandLogo';
 import { AdminDrawerTrigger } from '../components/AdminHeaderMenu';
 import { ReceiptModal } from '../components/ReceiptModal';
+import { CloseCounterModal, OpenCounterModal } from '../components/CashCounterModals';
 
 interface BillLine {
   product: Product;
@@ -29,8 +31,15 @@ interface BillLine {
 type PosTab = 'billing' | 'history';
 
 export function PosPage() {
-  const { user, accounts, products, sales, createPosSale, refundPosSale } =
-    useStore();
+  const {
+    user,
+    accounts,
+    products,
+    sales,
+    createPosSale,
+    refundPosSale,
+    getActiveSession,
+  } = useStore();
   const barcodeRef = useRef<HTMLInputElement | null>(null);
 
   const [tab, setTab] = useState<PosTab>('billing');
@@ -49,12 +58,16 @@ export function PosPage() {
   const [receiptSale, setReceiptSale] = useState<PosSale | null>(null);
   const [refundTarget, setRefundTarget] = useState<PosSale | null>(null);
   const [refundReason, setRefundReason] = useState('');
+  const [closeCounterOpen, setCloseCounterOpen] = useState(false);
+
+  const activeSession = getActiveSession();
+  const needsCounterOpen = user?.role === 'cashier' && !activeSession;
 
   useEffect(() => {
-    if (tab === 'billing' && !receiptSale && !refundTarget) {
+    if (tab === 'billing' && !receiptSale && !refundTarget && !needsCounterOpen && !closeCounterOpen) {
       barcodeRef.current?.focus();
     }
-  }, [tab, receiptSale, refundTarget]);
+  }, [tab, receiptSale, refundTarget, needsCounterOpen, closeCounterOpen]);
 
   const customerMembers = useMemo(
     () => accounts.filter((a) => a.role === 'customer'),
@@ -280,7 +293,26 @@ export function PosPage() {
         </div>
       </header>
 
-      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-5 sm:py-6">
+      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-5 sm:py-6 space-y-4">
+        {user.role === 'cashier' && activeSession && (
+          <div className="bg-white border border-neutral-200 rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
+            <div className="text-neutral-700 tabular-nums">
+              ফ্লোট ক্যাশ:{' '}
+              <span className="font-bold text-neutral-900">
+                {formatTaka(activeSession.floatCash)}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setCloseCounterOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-neutral-900 hover:bg-neutral-800 text-white text-xs font-medium cursor-pointer"
+            >
+              <Lock className="w-3.5 h-3.5" />
+              <span>কাউন্টার ক্লোজ</span>
+            </button>
+          </div>
+        )}
+
         {tab === 'billing' ? (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
             {/* Left: Scan box + Bill list */}
@@ -677,6 +709,15 @@ export function PosPage() {
       )}
 
       <ReceiptModal sale={receiptSale} onClose={() => setReceiptSale(null)} />
+      <OpenCounterModal
+        open={needsCounterOpen && !closeCounterOpen}
+        onOpened={() => barcodeRef.current?.focus()}
+      />
+      <CloseCounterModal
+        open={closeCounterOpen}
+        session={activeSession}
+        onClose={() => setCloseCounterOpen(false)}
+      />
     </div>
   );
 }

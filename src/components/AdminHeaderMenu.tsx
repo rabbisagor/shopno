@@ -4,6 +4,7 @@ import {
   BarChart3,
   Boxes,
   Calculator,
+  ClipboardList,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -15,7 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
-import { getRoleLabel } from '../utils/bn';
+import { getRoleLabel, toBnNumber } from '../utils/bn';
 import { BrandLogo } from './BrandLogo';
 
 interface NavItem {
@@ -23,10 +24,11 @@ interface NavItem {
   label: string;
   icon: React.ComponentType<{ className?: string }>;
   adminOnly?: boolean;
+  showBadge?: boolean;
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { to: '/dashboard', label: 'ড্যাশবোর্ড', icon: LayoutDashboard, adminOnly: true },
+  { to: '/dashboard', label: 'ড্যাশবোর্ড', icon: LayoutDashboard },
   { to: '/sales-report', label: 'সেলস রিপোর্ট', icon: BarChart3, adminOnly: true },
   { to: '/pos', label: 'পিওএস', icon: Calculator },
   { to: '/stock', label: 'স্টক', icon: Boxes },
@@ -34,11 +36,12 @@ const NAV_ITEMS: NavItem[] = [
   { to: '/cashiers', label: 'ক্যাশিয়ার', icon: UserCog, adminOnly: true },
   { to: '/offers', label: 'অফার', icon: Sparkles, adminOnly: true },
   { to: '/suppliers', label: 'সরবরাহকারী', icon: Truck, adminOnly: true },
+  { to: '/cash-logs', label: 'ক্যাশ লগ', icon: ClipboardList, adminOnly: true, showBadge: true },
   { to: '/', label: 'অনলাইন শপ', icon: Store },
 ];
 
 export function AdminDrawerTrigger() {
-  const { user, logout } = useStore();
+  const { user, logout, cashLogs } = useStore();
   const location = useLocation();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
@@ -62,6 +65,7 @@ export function AdminDrawerTrigger() {
   }, [open]);
 
   const isAdmin = user?.role === 'super_admin';
+  const unreadLogs = isAdmin ? cashLogs.filter((l) => !l.readByAdmin).length : 0;
   const items = NAV_ITEMS.filter((item) => !item.adminOnly || isAdmin);
 
   const handleLogout = () => {
@@ -77,9 +81,14 @@ export function AdminDrawerTrigger() {
         onClick={() => setOpen(true)}
         aria-label="মেনু খুলুন"
         aria-expanded={open}
-        className="w-10 h-10 rounded-lg border border-neutral-200 bg-white hover:bg-neutral-50 active:scale-95 text-neutral-800 flex items-center justify-center transition-transform duration-150 shrink-0 cursor-pointer"
+        className="relative w-10 h-10 rounded-lg border border-neutral-200 bg-white hover:bg-neutral-50 active:scale-95 text-neutral-800 flex items-center justify-center transition-transform duration-150 shrink-0 cursor-pointer"
       >
         <Menu className="w-5 h-5" />
+        {unreadLogs > 0 && (
+          <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#DC0015] text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
+            {toBnNumber(unreadLogs)}
+          </span>
+        )}
       </button>
 
       {/* Backdrop + Right-to-Left 120fps GPU Drawer */}
@@ -141,18 +150,25 @@ export function AdminDrawerTrigger() {
                   key={item.to}
                   to={item.to}
                   onClick={() => setOpen(false)}
-                  className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors ${
+                  className={`flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors ${
                     isActive
                       ? 'bg-[#FEF2F2] text-[#DC0015] font-semibold'
                       : 'text-neutral-700 hover:bg-neutral-100 hover:text-neutral-900'
                   }`}
                 >
-                  <Icon
-                    className={`w-4 h-4 shrink-0 ${
-                      isActive ? 'text-[#DC0015]' : 'text-neutral-500'
-                    }`}
-                  />
-                  <span>{item.label}</span>
+                  <div className="flex items-center gap-3 min-w-0">
+                    <Icon
+                      className={`w-4 h-4 shrink-0 ${
+                        isActive ? 'text-[#DC0015]' : 'text-neutral-500'
+                      }`}
+                    />
+                    <span className="truncate">{item.label}</span>
+                  </div>
+                  {item.showBadge && unreadLogs > 0 && (
+                    <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-[#DC0015] text-white text-[11px] font-bold flex items-center justify-center tabular-nums shrink-0">
+                      {toBnNumber(unreadLogs)}
+                    </span>
+                  )}
                 </Link>
               );
             })}

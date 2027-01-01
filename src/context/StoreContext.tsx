@@ -2,6 +2,9 @@ import React, { createContext, useCallback, useContext, useEffect, useState } fr
 import type {
   AccountRecord,
   AuthUser,
+  CashEventLog,
+  CashEventType,
+  CashSession,
   DiscountType,
   Offer,
   PaymentMethod,
@@ -15,6 +18,7 @@ import { INITIAL_OFFERS } from '../data/offers';
 import { INITIAL_SUPPLIERS } from '../data/suppliers';
 
 export const POINTS_PER_TAKA_REDEEM = 1000;
+export const ADMIN_ALERT_EMAIL = 'rabbisagorbd@gmail.com';
 
 const INITIAL_ACCOUNTS: AccountRecord[] = [
   { username: 'admin', password: 'admin', name: 'এডমিন', role: 'super_admin', points: 0 },
@@ -33,6 +37,8 @@ const STORAGE_KEYS = {
   offersSeeded: 'shopno_v4_offers_seeded',
   suppliers: 'shopno_v4_suppliers',
   suppliersSeeded: 'shopno_v4_suppliers_seeded',
+  cashSessions: 'shopno_v5_cash_sessions',
+  cashLogs: 'shopno_v5_cash_logs',
 };
 
 function readStorage<T>(key: string, fallback: T): T {
@@ -57,6 +63,14 @@ function createId(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 }
 
+export interface SessionShiftStats {
+  totalSales: number;
+  cashSales: number;
+  otherSales: number;
+  billCount: number;
+  expectedCash: number;
+}
+
 interface StoreContextValue {
   user: AuthUser | null;
   login: (username: string, password: string) => AuthUser | null;
@@ -64,7 +78,10 @@ interface StoreContextValue {
 
   accounts: AccountRecord[];
   addAccount: (input: AccountRecord) => { ok: boolean; error?: string };
-  updateAccount: (originalUsername: string, patch: Partial<Omit<AccountRecord, 'username'>> & { username?: string }) => { ok: boolean; error?: string };
+  updateAccount: (
+    originalUsername: string,
+    patch: Partial<Omit<AccountRecord, 'username'>> & { username?: string }
+  ) => { ok: boolean; error?: string };
   deleteAccount: (username: string) => void;
 
   products: Product[];
@@ -100,6 +117,20 @@ interface StoreContextValue {
     paymentMethod: PaymentMethod;
   }) => PosSale;
   refundPosSale: (saleId: string, reason?: string) => boolean;
+
+  cashSessions: CashSession[];
+  cashLogs: CashEventLog[];
+  getActiveSession: (username?: string) => CashSession | null;
+  getSessionStats: (session: CashSession) => SessionShiftStats;
+  logDrawerToggle: (action: 'open' | 'close', note?: string) => void;
+  openCashCounter: (floatCash: number) => CashSession;
+  closeCashCounter: (countedCash: number) => {
+    ok: boolean;
+    error?: string;
+    expectedCash?: number;
+    log?: CashEventLog;
+  };
+  markAllCashLogsRead: () => void;
 }
 
 const StoreContext = createContext<StoreContextValue | null>(null);
@@ -149,6 +180,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [sales, setSales] = useState<PosSale[]>(() =>
     readStorage<PosSale[]>(STORAGE_KEYS.sales, [])
   );
+  const [cashSessions, setCashSessions] = useState<CashSession[]>(() =>
+    readStorage<CashSession[]>(STORAGE_KEYS.cashSessions, [])
+  );
+  const [cashLogs, setCashLogs] = useState<CashEventLog[]>(() =>
+    readStorage<CashEventLog[]>(STORAGE_KEYS.cashLogs, [])
+  );
 
   useEffect(() => writeStorage(STORAGE_KEYS.auth, user), [user]);
   useEffect(() => writeStorage(STORAGE_KEYS.accounts, accounts), [accounts]);
@@ -157,6 +194,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => writeStorage(STORAGE_KEYS.offers, offers), [offers]);
   useEffect(() => writeStorage(STORAGE_KEYS.suppliers, suppliers), [suppliers]);
   useEffect(() => writeStorage(STORAGE_KEYS.sales, sales), [sales]);
+  useEffect(() => writeStorage(STORAGE_KEYS.cashSessions, cashSessions), [cashSessions]);
+  useEffect(() => writeStorage(STORAGE_KEYS.cashLogs, cashLogs), [cashLogs]);
 
   useEffect(() => {
     const onStorage = (e: StorageEvent) => {
@@ -169,9 +208,177 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       if (e.key === STORAGE_KEYS.offers) setOffers(readStorage(STORAGE_KEYS.offers, []));
       if (e.key === STORAGE_KEYS.suppliers) setSuppliers(readStorage(STORAGE_KEYS.suppliers, []));
       if (e.key === STORAGE_KEYS.sales) setSales(readStorage(STORAGE_KEYS.sales, []));
+      if (e.key === STORAGE_KEYS.cashSessions)
+        setCashSessions(readStorage(STORAGE_KEYS.cashSessions, []));
+      if (e.key === STORAGE_KEYS.cashLogs) setCashLogs(readStorage(STORAGE_KEYS.cashLogs, []));
     };
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
+  }, []);
+
+  const appendCashLog = useCallback(
+    (
+      type: CashEventType,
+      sessionId: string,
+      extra?: Partial<Omit<CashEventLog, 'id' | 'type' | 'sessionId' | 'createdAt' | 'adminEmail'>>
+    ): CashEventLog => {
+      const entry: CashEventLog = {
+        id: createId('clog'),
+        type,
+        cashierUsername: extra?.cashierUsername ?? user?.username ?? 'unknown',
+        cashierName: extra?.cashierName ?? user?.name ?? 'অজানা',
+        sessionId,
+        amount: extra?.amount,
+        expectedCash: extra?.expectedCash,
+        countedCash: extra?.countedCash,
+        totalSales: extra?.totalSales,
+        note: extra?.note,
+        createdAt: new Date().toISOString(),
+        adminEmail: ADMIN_ALERT_EMAIL,
+        readByAdmin: false,
+      };
+      setCashLogs((prev) => [entry, ...prev]);
+      return entry;
+    },
+    [user?.name, user?.username]
+  );
+
+  const getActiveSession = useCallback(
+    (username?: string): CashSession | null => {
+      const target = (username ?? user?.username ?? '').toLowerCase();
+      if (!target) return null;
+      return (
+        cashSessions.find((s) => s.status === 'open' && s.cashierUsername.toLowerCase() === target) ??
+        null
+      );
+    },
+    [cashSessions, user?.username]
+  );
+
+  const getSessionStats = useCallback(
+    (session: CashSession): SessionShiftStats => {
+      const startMs = new Date(session.openedAt).getTime();
+      const endMs = session.closedAt ? new Date(session.closedAt).getTime() : Date.now() + 60000;
+      const shiftSales = sales.filter((s) => {
+        if (s.refunded) return false;
+        if (s.cashierUsername.toLowerCase() !== session.cashierUsername.toLowerCase()) return false;
+        const ts = new Date(s.createdAt).getTime();
+        return ts >= startMs && ts <= endMs;
+      });
+      const totalSales = shiftSales.reduce((sum, s) => sum + s.total, 0);
+      const cashSales = shiftSales
+        .filter((s) => s.paymentMethod === 'cash')
+        .reduce((sum, s) => sum + s.total, 0);
+      const otherSales = Math.max(0, totalSales - cashSales);
+      const expectedCash = Math.round((session.floatCash + cashSales) * 100) / 100;
+      return {
+        totalSales,
+        cashSales,
+        otherSales,
+        billCount: shiftSales.length,
+        expectedCash,
+      };
+    },
+    [sales]
+  );
+
+  const logDrawerToggle = useCallback(
+    (action: 'open' | 'close', note?: string) => {
+      const active = getActiveSession();
+      const sessionId = active?.id ?? `pre-${user?.username ?? 'cashier'}`;
+      if (active) {
+        setCashSessions((prev) =>
+          prev.map((s) => (s.id === active.id ? { ...s, drawerOpen: action === 'open' } : s))
+        );
+      }
+      appendCashLog(action === 'open' ? 'drawer_open' : 'drawer_close', sessionId, { note });
+    },
+    [appendCashLog, getActiveSession, user?.username]
+  );
+
+  const openCashCounter = useCallback(
+    (floatCash: number): CashSession => {
+      const existing = getActiveSession();
+      if (existing) return existing;
+      const safeFloat = Math.max(0, Math.round(floatCash * 100) / 100);
+      const next: CashSession = {
+        id: createId('shift'),
+        cashierUsername: user?.username ?? 'rabbi',
+        cashierName: user?.name ?? 'ক্যাশিয়ার',
+        floatCash: safeFloat,
+        status: 'open',
+        drawerOpen: false,
+        openedAt: new Date().toISOString(),
+      };
+      setCashSessions((prev) => [next, ...prev]);
+      appendCashLog('counter_open', next.id, {
+        amount: safeFloat,
+        note: 'ফ্লোট ক্যাশ দিয়ে কাউন্টার ওপেন করা হয়েছে',
+      });
+      return next;
+    },
+    [appendCashLog, getActiveSession, user?.name, user?.username]
+  );
+
+  const closeCashCounter = useCallback(
+    (
+      countedCash: number
+    ): { ok: boolean; error?: string; expectedCash?: number; log?: CashEventLog } => {
+      const active = getActiveSession();
+      if (!active) {
+        return { ok: false, error: 'কোনো ওপেন কাউন্টার পাওয়া যায়নি' };
+      }
+      const stats = getSessionStats(active);
+      const safeCounted = Math.round(countedCash * 100) / 100;
+      const diff = Math.round((safeCounted - stats.expectedCash) * 100) / 100;
+
+      if (Math.abs(diff) > 0.01) {
+        return {
+          ok: false,
+          expectedCash: stats.expectedCash,
+          error:
+            diff < 0
+              ? `ট্যালি হয়নি! ৳${Math.abs(diff)} কম আছে`
+              : `ট্যালি হয়নি! ৳${Math.abs(diff)} বেশি আছে`,
+        };
+      }
+
+      const closedAt = new Date().toISOString();
+      setCashSessions((prev) =>
+        prev.map((s) =>
+          s.id === active.id
+            ? {
+                ...s,
+                status: 'closed',
+                drawerOpen: false,
+                closedAt,
+                expectedCash: stats.expectedCash,
+                countedCash: safeCounted,
+                totalSales: stats.totalSales,
+                cashSales: stats.cashSales,
+              }
+            : s
+        )
+      );
+      if (active.drawerOpen) {
+        appendCashLog('drawer_close', active.id, {
+          note: 'কাউন্টার ক্লোজের সময় ড্রয়ার বন্ধ করা হয়েছে',
+        });
+      }
+      const log = appendCashLog('counter_close', active.id, {
+        amount: active.floatCash,
+        expectedCash: stats.expectedCash,
+        countedCash: safeCounted,
+        totalSales: stats.totalSales,
+        note: 'ট্যালি মিলেছে — কাউন্টার ক্লোজ করা হয়েছে',
+      });
+      return { ok: true, expectedCash: stats.expectedCash, log };
+    },
+    [appendCashLog, getActiveSession, getSessionStats]
+  );
+
+  const markAllCashLogsRead = useCallback(() => {
+    setCashLogs((prev) => prev.map((l) => (l.readByAdmin ? l : { ...l, readByAdmin: true })));
   }, []);
 
   const login = useCallback(
@@ -256,7 +463,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const deleteAccount = useCallback((username: string) => {
     setAccounts((prev) =>
-      prev.filter((a) => !(a.username.toLowerCase() === username.toLowerCase() && a.role !== 'super_admin'))
+      prev.filter(
+        (a) => !(a.username.toLowerCase() === username.toLowerCase() && a.role !== 'super_admin')
+      )
     );
   }, []);
 
@@ -492,6 +701,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         sales,
         createPosSale,
         refundPosSale,
+        cashSessions,
+        cashLogs,
+        getActiveSession,
+        getSessionStats,
+        logDrawerToggle,
+        openCashCounter,
+        closeCashCounter,
+        markAllCashLogsRead,
       }}
     >
       {children}
