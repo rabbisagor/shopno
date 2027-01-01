@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, Navigate } from 'react-router-dom';
+import { Link, Navigate, useNavigate } from 'react-router-dom';
 import {
   Lock,
   Minus,
@@ -42,7 +42,9 @@ export function PosPage() {
     createPosSale,
     refundPosSale,
     getActiveSession,
+    logout,
   } = useStore();
+  const navigate = useNavigate();
   const barcodeRef = useRef<HTMLInputElement | null>(null);
 
   const [tab, setTab] = useState<PosTab>('billing');
@@ -843,11 +845,19 @@ export function PosPage() {
       <OpenCounterModal
         open={needsCounterOpen && !closeCounterOpen}
         onOpened={() => barcodeRef.current?.focus()}
+        onLogout={() => {
+          logout();
+          navigate('/login', { replace: true });
+        }}
       />
       <CloseCounterModal
         open={closeCounterOpen}
         session={activeSession}
         onClose={() => setCloseCounterOpen(false)}
+        onLogout={() => {
+          logout();
+          navigate('/login', { replace: true });
+        }}
       />
     </div>
   );

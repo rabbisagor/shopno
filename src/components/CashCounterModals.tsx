@@ -1,5 +1,5 @@
 import { FormEvent, useState } from 'react';
-import { CheckCircle2, Lock, LockOpen, Mail, X } from 'lucide-react';
+import { CheckCircle2, Lock, LockOpen, LogOut, Mail, X } from 'lucide-react';
 import { ADMIN_ALERT_EMAIL, useStore } from '../context/StoreContext';
 import type { CashSession } from '../types';
 import { formatTaka, toBnNumber } from '../utils/bn';
@@ -8,10 +8,12 @@ export function OpenCounterModal({
   open,
   onClose,
   onOpened,
+  onLogout,
 }: {
   open: boolean;
   onClose?: () => void;
   onOpened: (session: CashSession) => void;
+  onLogout?: () => void;
 }) {
   const { openCashCounter, logDrawerToggle } = useStore();
   const [floatInput, setFloatInput] = useState('');
@@ -132,6 +134,17 @@ export function OpenCounterModal({
             কাউন্টার ওপেন করে পিওএস-এ যান
           </button>
 
+          {onLogout && (
+            <button
+              type="button"
+              onClick={onLogout}
+              className="w-full inline-flex items-center justify-center gap-2 py-2.5 rounded-lg border border-neutral-300 bg-white hover:bg-neutral-50 text-neutral-800 text-sm font-medium cursor-pointer transition-colors"
+            >
+              <LogOut className="w-4 h-4 text-[#DC0015]" />
+              <span>লগআউট</span>
+            </button>
+          )}
+
           <p className="text-[11px] text-neutral-500 text-center">
             প্রতিটি ওপেন/ক্লোজ তথ্য সুপার এডমিন প্যানেলে লগ হবে ({ADMIN_ALERT_EMAIL})।
           </p>
@@ -146,11 +159,13 @@ export function CloseCounterModal({
   session,
   onClose,
   onClosed,
+  onLogout,
 }: {
   open: boolean;
   session: CashSession | null;
   onClose: () => void;
   onClosed?: () => void;
+  onLogout?: () => void;
 }) {
   const { getSessionStats, logDrawerToggle, closeCashCounter } = useStore();
   const [countedInput, setCountedInput] = useState('');
@@ -266,6 +281,16 @@ export function CloseCounterModal({
               >
                 ঠিক আছে
               </button>
+              {onLogout && (
+                <button
+                  type="button"
+                  onClick={onLogout}
+                  className="w-full inline-flex items-center justify-center gap-2 py-2.5 rounded-lg border border-red-200 bg-[#FEF2F2] hover:bg-red-100 text-[#DC0015] text-sm font-semibold cursor-pointer"
+                >
+                  <LogOut className="w-4 h-4" />
+                  <span>লগআউট</span>
+                </button>
+              )}
             </div>
           </div>
         ) : session && stats ? (
