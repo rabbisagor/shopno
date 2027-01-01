@@ -1,0 +1,65 @@
+export type UserRole = 'super_admin' | 'cashier' | 'customer';
+
+export interface AuthUser {
+  username: string;
+  name: string;
+  role: UserRole;
+}
+
+export interface AccountRecord {
+  username: string;
+  password: string;
+  name: string;
+  role: UserRole;
+  points: number;
+  phone?: string;
+}
+
+export interface Product {
+  id: string;
+  name: string;
+  brand?: string;
+  category: string;
+  price: number;
+  unit: string;
+  stock: number;
+  code: string;
+  image?: string;
+  createdAt: string;
+}
+
+export interface SaleItem {
+  productId: string;
+  name: string;
+  unit: string;
+  price: number;
+  quantity: number;
+  total: number;
+}
+
+export type PaymentMethod = 'cash' | 'bkash' | 'nagad' | 'card';
+export type DiscountType = 'amount' | 'percent';
+
+export interface PosSale {
+  id: string;
+  invoiceNo: string;
+  cashierUsername: string;
+  items: SaleItem[];
+  subtotal: number;
+  discount: number;
+  discountType: DiscountType;
+  discountInputValue: number;
+  memberUsername?: string;
+  memberName?: string;
+  pointsEarned?: number;
+  pointsRedeemed?: number;
+  pointsDiscount?: number;
+  total: number;
+  paid: number;
+  change: number;
+  paymentMethod: PaymentMethod;
+  refunded?: boolean;
+  refundedAt?: string;
+  refundReason?: string;
+  createdAt: string;
+}
