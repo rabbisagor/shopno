@@ -185,6 +185,13 @@
   backface-visibility: hidden;
 }
 
+.hero-cutout-shadow {
+  filter:
+    drop-shadow(0 0 1.5px rgba(255, 255, 255, 0.92))
+    drop-shadow(0 0 2px rgba(255, 255, 255, 0.55))
+    drop-shadow(0 14px 20px rgba(0, 0, 0, 0.42));
+}
+
 .anim-hero-title {
   animation: heroPopIn 620ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }

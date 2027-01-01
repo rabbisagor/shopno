@@ -1,9 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import type { Offer, OfferTheme } from '../types';
-import { ProductThumb } from './ProductThumb';
 
 const SLIDE_INTERVAL_MS = 5500;
+
+function toCutoutSrc(src?: string): string | undefined {
+  if (!src) return undefined;
+  if (src.startsWith('/assets/products/cutouts/')) return src;
+  const match = src.match(/^\/assets\/products\/([^/]+)\.(?:webp|jpe?g|png)$/i);
+  if (match) return `/assets/products/cutouts/${match[1]}.png`;
+  return src;
+}
 
 const THEME_STYLES: Record<
   OfferTheme,
@@ -45,6 +52,7 @@ const THEME_STYLES: Record<
 export function HeroOffers({ offers }: { offers: Offer[] }) {
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
+  const [failedSrcs, setFailedSrcs] = useState<Record<string, boolean>>({});
   const touchStartX = useRef<number | null>(null);
 
   const count = offers.length;
@@ -62,8 +70,16 @@ export function HeroOffers({ offers }: { offers: Offer[] }) {
 
   const active = offers[safeIndex];
   const style = THEME_STYLES[active.theme] ?? THEME_STYLES.crimson;
-  const imgA = active.images[0];
-  const imgB = active.images[1];
+
+  const resolveImg = (raw?: string) => {
+    if (!raw) return undefined;
+    const cutout = toCutoutSrc(raw);
+    if (cutout && !failedSrcs[cutout]) return cutout;
+    return raw;
+  };
+
+  const imgA = resolveImg(active.images[0]);
+  const imgB = resolveImg(active.images[1]);
 
   const goPrev = () => setIndex((prev) => (prev - 1 + count) % count);
   const goNext = () => setIndex((prev) => (prev + 1) % count);
@@ -83,6 +99,10 @@ export function HeroOffers({ offers }: { offers: Offer[] }) {
     }
     touchStartX.current = null;
     setPaused(false);
+  };
+
+  const handleImgError = (src: string) => {
+    setFailedSrcs((prev) => (prev[src] ? prev : { ...prev, [src]: true }));
   };
 
   return (
@@ -106,7 +126,6 @@ export function HeroOffers({ offers }: { offers: Offer[] }) {
             className={`absolute -bottom-24 -left-16 w-60 h-60 sm:w-72 sm:h-72 rounded-full ${style.orbB} anim-hero-orb-b gpu-layer`}
           />
 
-          {/* Rotating concentric motion-graphics rings */}
           <div
             className={`absolute -right-24 top-1/2 -translate-y-1/2 w-[300px] h-[300px] sm:w-[420px] sm:h-[420px] rounded-full border-2 border-dashed ${style.ring} anim-hero-ring gpu-layer`}
           />
@@ -114,10 +133,8 @@ export function HeroOffers({ offers }: { offers: Offer[] }) {
             className={`absolute right-4 sm:right-20 top-1/2 -translate-y-1/2 w-[190px] h-[190px] sm:w-[270px] sm:h-[270px] rounded-full border ${style.ring} anim-hero-ring-rev gpu-layer`}
           />
 
-          {/* Subtle diagonal kinetic light sweep */}
           <div className="absolute inset-y-0 left-0 w-40 sm:w-56 bg-gradient-to-r from-transparent via-white to-transparent anim-hero-sweep gpu-layer" />
 
-          {/* Thin kinetic accent line */}
           <div className="absolute top-6 left-0 right-0 h-px bg-gradient-to-r from-transparent via-white/70 to-transparent anim-hero-kinetic-line gpu-layer" />
           <div
             className="absolute bottom-8 left-0 right-0 h-px bg-gradient-to-r from-transparent via-white/40 to-transparent anim-hero-kinetic-line gpu-layer"
@@ -128,7 +145,7 @@ export function HeroOffers({ offers }: { offers: Offer[] }) {
         {/* Animated Slide Content */}
         <div
           key={`${active.id}-${safeIndex}`}
-          className="relative z-10 w-full px-5 sm:px-9 py-6 sm:py-8 grid grid-cols-12 gap-3 sm:gap-6 items-center"
+          className="relative z-10 w-full px-5 sm:px-9 py-6 sm:py-8 grid grid-cols-12 gap-2 sm:gap-6 items-center"
         >
           {/* Left: Kinetic Typography */}
           <div className="col-span-7 sm:col-span-7 space-y-2 sm:space-y-3 min-w-0">
@@ -160,29 +177,31 @@ export function HeroOffers({ offers }: { offers: Offer[] }) {
             )}
           </div>
 
-          {/* Right: Floating Product Cutout Motion-Graphics Stage */}
-          <div className="col-span-5 sm:col-span-5 relative h-32 sm:h-48 md:h-52 flex items-center justify-center">
+          {/* Right: Background-Free Transparent Product Cutouts with White Stroke & Deep Drop Shadow */}
+          <div className="col-span-5 sm:col-span-5 relative h-36 sm:h-52 md:h-56 flex items-center justify-center">
             {imgA && (
               <div
-                className={`relative z-10 bg-white rounded-2xl p-2 sm:p-3 shadow-2xl border border-white/80 anim-hero-card-a gpu-layer ${
+                className={`relative z-10 anim-hero-card-a gpu-layer flex items-center justify-center ${
                   imgB
-                    ? 'w-20 h-24 sm:w-32 sm:h-36 md:w-36 md:h-40 -mr-4 sm:-mr-6'
-                    : 'w-28 h-28 sm:w-40 sm:h-40 md:w-44 md:h-44'
+                    ? 'w-24 h-32 sm:w-36 sm:h-44 md:w-40 md:h-48 -mr-5 sm:-mr-8'
+                    : 'w-32 h-36 sm:w-44 sm:h-48 md:w-48 md:h-52'
                 }`}
               >
-                <ProductThumb
+                <img
                   src={imgA}
                   alt={active.title}
-                  className="w-full h-full object-contain rounded-lg"
+                  onError={() => handleImgError(imgA)}
+                  className="max-w-full max-h-full object-contain hero-cutout-shadow select-none pointer-events-none"
                 />
               </div>
             )}
             {imgB && (
-              <div className="relative z-20 bg-white rounded-2xl p-2 sm:p-3 shadow-2xl border border-white/80 w-20 h-24 sm:w-32 sm:h-36 md:w-36 md:h-40 mt-6 sm:mt-8 anim-hero-card-b gpu-layer">
-                <ProductThumb
+              <div className="relative z-20 w-24 h-32 sm:w-36 sm:h-44 md:w-40 md:h-48 mt-4 sm:mt-6 anim-hero-card-b gpu-layer flex items-center justify-center">
+                <img
                   src={imgB}
                   alt={active.title}
-                  className="w-full h-full object-contain rounded-lg"
+                  onError={() => handleImgError(imgB)}
+                  className="max-w-full max-h-full object-contain hero-cutout-shadow select-none pointer-events-none"
                 />
               </div>
             )}
@@ -223,7 +242,6 @@ export function HeroOffers({ offers }: { offers: Offer[] }) {
               ))}
             </div>
 
-            {/* Smooth GPU progress bar */}
             {!paused && (
               <div
                 key={`prog-${active.id}-${safeIndex}`}
