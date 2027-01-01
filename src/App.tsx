@@ -11,6 +11,7 @@ import { CashiersPage } from './pages/CashiersPage';
 import { OffersPage } from './pages/OffersPage';
 import { SuppliersPage } from './pages/SuppliersPage';
 import { CashLogsPage } from './pages/CashLogsPage';
+import { ShiftsPage } from './pages/ShiftsPage';
 import { CustomerProfilePage } from './pages/CustomerProfilePage';
 
 export default function App() {
@@ -23,6 +24,7 @@ export default function App() {
           <Route path="/dashboard" element={<AdminDashboardPage />} />
           <Route path="/admin" element={<Navigate to="/dashboard" replace />} />
           <Route path="/sales-report" element={<SalesReportPage />} />
+          <Route path="/shifts" element={<ShiftsPage />} />
           <Route path="/pos" element={<PosPage />} />
           <Route path="/stock" element={<StockPage />} />
           <Route path="/customers" element={<CustomersPage />} />

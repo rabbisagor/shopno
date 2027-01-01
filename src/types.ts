@@ -52,6 +52,7 @@ export interface Product {
   stock: number;
   code: string;
   image?: string;
+  expiryDate?: string;
   createdAt: string;
 }
 
@@ -154,6 +155,26 @@ export interface CashEventLog {
   createdAt: string;
   adminEmail: string;
   readByAdmin?: boolean;
+}
+
+export interface StoreShift {
+  id: string;
+  dateKey: string; // YYYY-MM-DD local date (1 open & 1 close per calendar day)
+  status: 'open' | 'closed';
+  openedAt: string;
+  openedBy: string;
+  closedAt?: string;
+  closedBy?: string;
+  totalSales?: number;
+  cashSales?: number;
+  otherSales?: number;
+  billCount?: number;
+  refundCount?: number;
+  refundAmount?: number;
+  counterSessionsCount?: number;
+  topProductName?: string;
+  topProductQty?: number;
+  note?: string;
 }
 
 

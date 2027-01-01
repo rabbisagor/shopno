@@ -13,6 +13,7 @@ import type {
   PosSale,
   Product,
   SaleItem,
+  StoreShift,
   Supplier,
 } from '../types';
 import { INITIAL_CATEGORIES, INITIAL_PRODUCTS } from '../data/catalog';
@@ -41,6 +42,7 @@ const STORAGE_KEYS = {
   suppliersSeeded: 'shopno_v4_suppliers_seeded',
   cashSessions: 'shopno_v5_cash_sessions',
   cashLogs: 'shopno_v5_cash_logs',
+  storeShifts: 'shopno_v6_store_shifts',
 };
 
 function readStorage<T>(key: string, fallback: T): T {
@@ -138,6 +140,43 @@ export function normalizePhone(raw?: string): string {
   return digits;
 }
 
+export function getLocalDateKey(input?: string | Date): string {
+  const d = input ? (input instanceof Date ? input : new Date(input)) : new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function addDaysKey(days: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  return getLocalDateKey(d);
+}
+
+function ensureProductExpiryDates(list: Product[]): Product[] {
+  const offsets = [12, 24, 48, 90, 120, 180, 210, 260, 320, 365];
+  return list.map((p, idx) => {
+    if (p.expiryDate) return p;
+    return {
+      ...p,
+      expiryDate: addDaysKey(offsets[idx % offsets.length]),
+    };
+  });
+}
+
+export interface StoreShiftSummary {
+  totalSales: number;
+  cashSales: number;
+  otherSales: number;
+  billCount: number;
+  refundCount: number;
+  refundAmount: number;
+  counterSessionsCount: number;
+  topProductName?: string;
+  topProductQty?: number;
+}
+
 export interface SessionShiftStats {
   totalSales: number;
   cashSales: number;
@@ -206,6 +245,12 @@ interface StoreContextValue {
     log?: CashEventLog;
   };
   markAllCashLogsRead: () => void;
+
+  storeShifts: StoreShift[];
+  getTodayShift: () => StoreShift | null;
+  getShiftSummary: (shift: StoreShift) => StoreShiftSummary;
+  openStoreShift: (note?: string) => { ok: boolean; error?: string; shift?: StoreShift };
+  closeStoreShift: (note?: string) => { ok: boolean; error?: string; shift?: StoreShift };
 }
 
 const StoreContext = createContext<StoreContextValue | null>(null);
@@ -224,12 +269,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [products, setProducts] = useState<Product[]>(() => {
     const seeded = readStorage<boolean>(STORAGE_KEYS.seeded, false);
     if (!seeded) {
+      const initialWithExpiry = ensureProductExpiryDates(INITIAL_PRODUCTS);
       writeStorage(STORAGE_KEYS.seeded, true);
       writeStorage(STORAGE_KEYS.categories, INITIAL_CATEGORIES);
-      writeStorage(STORAGE_KEYS.products, INITIAL_PRODUCTS);
-      return INITIAL_PRODUCTS;
+      writeStorage(STORAGE_KEYS.products, initialWithExpiry);
+      return initialWithExpiry;
     }
-    return readStorage<Product[]>(STORAGE_KEYS.products, []);
+    return ensureProductExpiryDates(readStorage<Product[]>(STORAGE_KEYS.products, []));
   });
   const [categories, setCategories] = useState<string[]>(() => {
     const stored = readStorage<string[]>(STORAGE_KEYS.categories, []);
@@ -262,6 +308,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [cashLogs, setCashLogs] = useState<CashEventLog[]>(() =>
     readStorage<CashEventLog[]>(STORAGE_KEYS.cashLogs, [])
   );
+  const [storeShifts, setStoreShifts] = useState<StoreShift[]>(() =>
+    readStorage<StoreShift[]>(STORAGE_KEYS.storeShifts, [])
+  );
 
   useEffect(() => writeStorage(STORAGE_KEYS.auth, user), [user]);
   useEffect(() => writeStorage(STORAGE_KEYS.accounts, accounts), [accounts]);
@@ -272,13 +321,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => writeStorage(STORAGE_KEYS.sales, sales), [sales]);
   useEffect(() => writeStorage(STORAGE_KEYS.cashSessions, cashSessions), [cashSessions]);
   useEffect(() => writeStorage(STORAGE_KEYS.cashLogs, cashLogs), [cashLogs]);
+  useEffect(() => writeStorage(STORAGE_KEYS.storeShifts, storeShifts), [storeShifts]);
 
   useEffect(() => {
     const onStorage = (e: StorageEvent) => {
       if (e.key === STORAGE_KEYS.auth) setUser(readStorage(STORAGE_KEYS.auth, null));
       if (e.key === STORAGE_KEYS.accounts)
         setAccounts(readStorage(STORAGE_KEYS.accounts, INITIAL_ACCOUNTS));
-      if (e.key === STORAGE_KEYS.products) setProducts(readStorage(STORAGE_KEYS.products, []));
+      if (e.key === STORAGE_KEYS.products)
+        setProducts(ensureProductExpiryDates(readStorage(STORAGE_KEYS.products, [])));
       if (e.key === STORAGE_KEYS.categories)
         setCategories(readStorage(STORAGE_KEYS.categories, INITIAL_CATEGORIES));
       if (e.key === STORAGE_KEYS.offers) setOffers(readStorage(STORAGE_KEYS.offers, []));
@@ -287,6 +338,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       if (e.key === STORAGE_KEYS.cashSessions)
         setCashSessions(readStorage(STORAGE_KEYS.cashSessions, []));
       if (e.key === STORAGE_KEYS.cashLogs) setCashLogs(readStorage(STORAGE_KEYS.cashLogs, []));
+      if (e.key === STORAGE_KEYS.storeShifts)
+        setStoreShifts(readStorage(STORAGE_KEYS.storeShifts, []));
     };
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
@@ -868,6 +921,116 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     [sales]
   );
 
+  const getTodayShift = useCallback((): StoreShift | null => {
+    const todayKey = getLocalDateKey();
+    return storeShifts.find((s) => s.dateKey === todayKey) ?? null;
+  }, [storeShifts]);
+
+  const getShiftSummary = useCallback(
+    (shift: StoreShift): StoreShiftSummary => {
+      const daySales = sales.filter((s) => getLocalDateKey(s.createdAt) === shift.dateKey);
+      const valid = daySales.filter((s) => !s.refunded);
+      const refunded = daySales.filter((s) => s.refunded);
+      const totalSales = valid.reduce((sum, s) => sum + s.total, 0);
+      const cashSales = valid
+        .filter((s) => s.paymentMethod === 'cash')
+        .reduce((sum, s) => sum + s.total, 0);
+      const otherSales = Math.max(0, totalSales - cashSales);
+      const refundAmount = refunded.reduce((sum, s) => sum + s.total, 0);
+      const dayCounters = cashSessions.filter(
+        (c) => getLocalDateKey(c.openedAt) === shift.dateKey
+      );
+
+      const qtyMap = new Map<string, { name: string; qty: number }>();
+      for (const sale of valid) {
+        for (const item of sale.items) {
+          const prev = qtyMap.get(item.productId);
+          if (prev) prev.qty += item.quantity;
+          else qtyMap.set(item.productId, { name: item.name, qty: item.quantity });
+        }
+      }
+      let topProductName: string | undefined;
+      let topProductQty: number | undefined;
+      for (const entry of qtyMap.values()) {
+        if (topProductQty === undefined || entry.qty > topProductQty) {
+          topProductName = entry.name;
+          topProductQty = entry.qty;
+        }
+      }
+
+      return {
+        totalSales,
+        cashSales,
+        otherSales,
+        billCount: valid.length,
+        refundCount: refunded.length,
+        refundAmount,
+        counterSessionsCount: dayCounters.length,
+        topProductName,
+        topProductQty,
+      };
+    },
+    [cashSessions, sales]
+  );
+
+  const openStoreShift = useCallback(
+    (note?: string): { ok: boolean; error?: string; shift?: StoreShift } => {
+      if (user?.role !== 'super_admin') {
+        return { ok: false, error: 'শুধুমাত্র সুপার এডমিন শিফট ওপেন করতে পারবেন' };
+      }
+      const todayKey = getLocalDateKey();
+      const existing = storeShifts.find((s) => s.dateKey === todayKey);
+      if (existing) {
+        return {
+          ok: false,
+          error: 'আজকের শিফট আগেই ওপেন করা হয়েছে — একদিনে একবারই ওপেন করা যাবে',
+        };
+      }
+      const shift: StoreShift = {
+        id: createId('sshift'),
+        dateKey: todayKey,
+        status: 'open',
+        openedAt: new Date().toISOString(),
+        openedBy: user.name || user.username,
+        note: note?.trim() || undefined,
+      };
+      setStoreShifts((prev) => [shift, ...prev]);
+      return { ok: true, shift };
+    },
+    [storeShifts, user]
+  );
+
+  const closeStoreShift = useCallback(
+    (note?: string): { ok: boolean; error?: string; shift?: StoreShift } => {
+      if (user?.role !== 'super_admin') {
+        return { ok: false, error: 'শুধুমাত্র সুপার এডমিন শিফট ক্লোজ করতে পারবেন' };
+      }
+      const todayKey = getLocalDateKey();
+      const existing = storeShifts.find((s) => s.dateKey === todayKey);
+      if (!existing) {
+        return { ok: false, error: 'আজকের শিফট এখনো ওপেন করা হয়নি' };
+      }
+      if (existing.status === 'closed') {
+        return {
+          ok: false,
+          error: 'আজকের শিফট আগেই ক্লোজ করা হয়েছে — একদিনে একবারই ক্লোজ করা যাবে',
+        };
+      }
+      const summary = getShiftSummary(existing);
+      const updated: StoreShift = {
+        ...existing,
+        status: 'closed',
+        closedAt: new Date().toISOString(),
+        closedBy: user.name || user.username,
+        ...summary,
+        note: note?.trim() || existing.note,
+      };
+      setStoreShifts((prev) => prev.map((s) => (s.id === existing.id ? updated : s)));
+      return { ok: true, shift: updated };
+    },
+    [getShiftSummary, storeShifts, user]
+  );
+
   return (
     <StoreContext.Provider
       value={{
@@ -906,6 +1069,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         openCashCounter,
         closeCashCounter,
         markAllCashLogsRead,
+        storeShifts,
+        getTodayShift,
+        getShiftSummary,
+        openStoreShift,
+        closeStoreShift,
       }}
     >
       {children}

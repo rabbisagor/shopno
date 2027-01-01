@@ -17,6 +17,42 @@ import { ProductThumb } from '../components/ProductThumb';
 
 const UNIT_OPTIONS = ['পিস', 'কেজি', 'গ্রাম', 'লিটার', 'প্যাকেট', 'ডজন', 'বোতল'];
 
+function getExpiryMeta(expiryDate?: string): {
+  status: 'expired' | 'soon' | 'ok' | 'none';
+  label: string;
+  className: string;
+} {
+  if (!expiryDate) {
+    return { status: 'none', label: '—', className: 'text-neutral-400' };
+  }
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const target = new Date(`${expiryDate}T00:00:00`);
+  if (Number.isNaN(target.getTime())) {
+    return { status: 'none', label: expiryDate, className: 'text-neutral-500' };
+  }
+  const diffDays = Math.ceil((target.getTime() - today.getTime()) / 86400000);
+  if (diffDays < 0) {
+    return {
+      status: 'expired',
+      label: `মেয়াদোত্তীর্ণ (${toBnNumber(expiryDate)})`,
+      className: 'bg-[#FEF2F2] text-[#DC0015] border border-[#DC0015]/25 px-2 py-0.5 rounded font-semibold',
+    };
+  }
+  if (diffDays <= 30) {
+    return {
+      status: 'soon',
+      label: `${toBnNumber(diffDays)} দিন বাকি`,
+      className: 'bg-amber-50 text-amber-800 border border-amber-200 px-2 py-0.5 rounded font-semibold',
+    };
+  }
+  return {
+    status: 'ok',
+    label: toBnNumber(expiryDate),
+    className: 'text-neutral-600',
+  };
+}
+
 export function StockPage() {
   const {
     user,
@@ -31,6 +67,7 @@ export function StockPage() {
   const [search, setSearch] = useState('');
   const [catFilter, setCatFilter] = useState('all');
   const [onlyLowStock, setOnlyLowStock] = useState(false);
+  const [onlyExpiring, setOnlyExpiring] = useState(false);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Product | null>(null);
@@ -42,6 +79,7 @@ export function StockPage() {
   const [formStock, setFormStock] = useState('');
   const [formCode, setFormCode] = useState('');
   const [formImage, setFormImage] = useState('');
+  const [formExpiry, setFormExpiry] = useState('');
   const [formError, setFormError] = useState('');
 
   const filtered = useMemo(() => {
@@ -49,6 +87,10 @@ export function StockPage() {
     return products.filter((p) => {
       if (catFilter !== 'all' && p.category !== catFilter) return false;
       if (onlyLowStock && p.stock > 5) return false;
+      if (onlyExpiring) {
+        const meta = getExpiryMeta(p.expiryDate);
+        if (meta.status !== 'expired' && meta.status !== 'soon') return false;
+      }
       if (!q) return true;
       return (
         p.name.toLowerCase().includes(q) ||
@@ -56,13 +98,17 @@ export function StockPage() {
         p.code.toLowerCase().includes(q)
       );
     });
-  }, [products, search, catFilter, onlyLowStock]);
+  }, [products, search, catFilter, onlyLowStock, onlyExpiring]);
 
   const stats = useMemo(() => {
     const totalUnits = products.reduce((sum, p) => sum + p.stock, 0);
     const lowStock = products.filter((p) => p.stock <= 5).length;
+    const expiringCount = products.filter((p) => {
+      const s = getExpiryMeta(p.expiryDate).status;
+      return s === 'expired' || s === 'soon';
+    }).length;
     const stockValue = products.reduce((sum, p) => sum + p.price * p.stock, 0);
-    return { totalProducts: products.length, totalUnits, lowStock, stockValue };
+    return { totalProducts: products.length, totalUnits, lowStock, expiringCount, stockValue };
   }, [products]);
 
   if (!user) {
@@ -84,6 +130,7 @@ export function StockPage() {
     setFormStock('');
     setFormCode('');
     setFormImage('');
+    setFormExpiry('');
     setFormError('');
     setModalOpen(true);
   };
@@ -98,6 +145,7 @@ export function StockPage() {
     setFormStock(String(p.stock));
     setFormCode(p.code);
     setFormImage(p.image ?? '');
+    setFormExpiry(p.expiryDate ?? '');
     setFormError('');
     setModalOpen(true);
   };
@@ -136,6 +184,7 @@ export function StockPage() {
       stock: Math.floor(stock),
       code: formCode.trim(),
       image: formImage || undefined,
+      expiryDate: formExpiry.trim() || undefined,
     };
     if (editing) {
       updateProduct(editing.id, payload);
@@ -151,7 +200,7 @@ export function StockPage() {
 
       <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 space-y-5">
         {/* KPI Row */}
-        <section className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <section className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
           <div className="bg-white border border-neutral-200 rounded-xl p-4 sm:p-5">
             <div className="text-xs sm:text-sm text-neutral-500">মোট পণ্য</div>
             <div className="mt-1.5 text-2xl font-bold tabular-nums">
@@ -171,6 +220,12 @@ export function StockPage() {
             </div>
           </div>
           <div className="bg-white border border-neutral-200 rounded-xl p-4 sm:p-5">
+            <div className="text-xs sm:text-sm text-neutral-500">এক্সপায়ারি সতর্কতা</div>
+            <div className="mt-1.5 text-2xl font-bold text-amber-600 tabular-nums">
+              {toBnNumber(stats.expiringCount)}
+            </div>
+          </div>
+          <div className="bg-white border border-neutral-200 rounded-xl p-4 sm:p-5 col-span-2 md:col-span-1">
             <div className="text-xs sm:text-sm text-neutral-500">মোট স্টক মূল্য</div>
             <div className="mt-1.5 text-2xl font-bold tabular-nums">
               {formatTaka(stats.stockValue)}
@@ -213,6 +268,17 @@ export function StockPage() {
           >
             কম স্টক ({toBnNumber(stats.lowStock)})
           </button>
+          <button
+            type="button"
+            onClick={() => setOnlyExpiring((prev) => !prev)}
+            className={`px-3.5 py-2 text-sm rounded-lg border transition-colors whitespace-nowrap cursor-pointer ${
+              onlyExpiring
+                ? 'bg-amber-50 border-amber-500 text-amber-800 font-medium'
+                : 'bg-white border-neutral-300 text-neutral-700 hover:bg-neutral-50'
+            }`}
+          >
+            এক্সপায়ারি ({toBnNumber(stats.expiringCount)})
+          </button>
           {isAdmin && (
             <button
               type="button"
@@ -239,6 +305,16 @@ export function StockPage() {
                   <div className="text-xs text-neutral-500 tabular-nums">
                     {p.brand ? `${p.brand} · ` : ''}
                     {p.code} · {formatTaka(p.price)} / {p.unit}
+                  </div>
+                  <div className="mt-1 text-[11px] tabular-nums">
+                    {(() => {
+                      const exp = getExpiryMeta(p.expiryDate);
+                      return (
+                        <span className={exp.className}>
+                          মেয়াদ: {exp.label}
+                        </span>
+                      );
+                    })()}
                   </div>
                 </div>
               </div>
@@ -304,6 +380,7 @@ export function StockPage() {
                   <th className="text-left font-medium px-4 py-3">পণ্য</th>
                   <th className="text-left font-medium px-4 py-3">কোড</th>
                   <th className="text-left font-medium px-4 py-3">ক্যাটাগরি</th>
+                  <th className="text-left font-medium px-4 py-3">এক্সপায়ারি</th>
                   <th className="text-right font-medium px-4 py-3">দাম</th>
                   <th className="text-center font-medium px-4 py-3">স্টক</th>
                   {isAdmin && <th className="text-right font-medium px-4 py-3">অ্যাকশন</th>}
@@ -325,6 +402,12 @@ export function StockPage() {
                       {p.code}
                     </td>
                     <td className="px-4 py-3 text-neutral-600 whitespace-nowrap">{p.category}</td>
+                    <td className="px-4 py-3 text-xs tabular-nums whitespace-nowrap">
+                      {(() => {
+                        const exp = getExpiryMeta(p.expiryDate);
+                        return <span className={exp.className}>{exp.label}</span>;
+                      })()}
+                    </td>
                     <td className="px-4 py-3 text-right font-semibold tabular-nums whitespace-nowrap">
                       {formatTaka(p.price)}
                       <span className="text-xs font-normal text-neutral-500"> / {p.unit}</span>
@@ -495,6 +578,18 @@ export function StockPage() {
                     ))}
                   </select>
                 </div>
+              </div>
+
+              <div>
+                <label className="block text-xs text-neutral-600 mb-1">
+                  এক্সপায়ারি তারিখ <span className="text-neutral-400">(ঐচ্ছিক)</span>
+                </label>
+                <input
+                  type="date"
+                  value={formExpiry}
+                  onChange={(e) => setFormExpiry(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-neutral-300 bg-white tabular-nums focus:outline-none focus:border-[#DC0015]"
+                />
               </div>
 
               <div className="flex items-center gap-3 pt-1">

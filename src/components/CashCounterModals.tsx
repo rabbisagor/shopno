@@ -1,8 +1,8 @@
 import { FormEvent, useState } from 'react';
-import { CheckCircle2, Lock, LockOpen, LogOut, Mail, X } from 'lucide-react';
+import { CheckCircle2, Lock, LockOpen, LogOut, Mail, Printer, X } from 'lucide-react';
 import { ADMIN_ALERT_EMAIL, useStore } from '../context/StoreContext';
 import type { CashSession } from '../types';
-import { formatTaka, toBnNumber } from '../utils/bn';
+import { formatBnDateTime, formatTaka, toBnNumber } from '../utils/bn';
 
 export function OpenCounterModal({
   open,
@@ -173,7 +173,11 @@ export function CloseCounterModal({
   const [closedSummary, setClosedSummary] = useState<{
     expected: number;
     totalSales: number;
+    cashSales: number;
+    otherSales: number;
     floatCash: number;
+    openedAt: string;
+    closedAt: string;
     cashierName: string;
     cashierUsername: string;
   } | null>(null);
@@ -220,7 +224,11 @@ export function CloseCounterModal({
     setClosedSummary({
       expected: stats.expectedCash,
       totalSales: stats.totalSales,
+      cashSales: stats.cashSales,
+      otherSales: stats.otherSales,
       floatCash: session.floatCash,
+      openedAt: session.openedAt,
+      closedAt: new Date().toISOString(),
       cashierName: session.cashierName,
       cashierUsername: session.cashierUsername,
     });
@@ -241,10 +249,12 @@ export function CloseCounterModal({
       onClick={handleCloseModal}
     >
       <div
-        className="w-full max-w-md bg-white rounded-2xl border border-neutral-200 shadow-2xl overflow-hidden max-h-[92dvh] flex flex-col anim-popup-card-in"
+        className={`${
+          closedSummary ? 'receipt-print-area ' : ''
+        }w-full max-w-md bg-white rounded-2xl border border-neutral-200 shadow-2xl overflow-hidden max-h-[92dvh] flex flex-col anim-popup-card-in`}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between px-5 py-4 border-b border-neutral-200 shrink-0">
+        <div className="no-print flex items-center justify-between px-5 py-4 border-b border-neutral-200 shrink-0">
           <h2 className="text-base font-bold text-neutral-900">ক্যাশ কাউন্টার ক্লোজ</h2>
           <button
             type="button"
@@ -257,16 +267,61 @@ export function CloseCounterModal({
         </div>
 
         {closedSummary ? (
-          <div className="p-6 text-center space-y-4">
-            <CheckCircle2 className="w-12 h-12 text-emerald-600 mx-auto" />
-            <div className="space-y-1">
-              <h3 className="text-lg font-bold text-neutral-900">কাউন্টার ক্লোজ সম্পন্ন</h3>
-              <p className="text-sm text-neutral-600 tabular-nums">
-                মোট সেলস: {formatTaka(closedSummary.totalSales)} · ট্যালি ক্যাশ:{' '}
-                {formatTaka(closedSummary.expected)}
-              </p>
+          <div className="p-5 sm:p-6 space-y-4 overflow-y-auto">
+            <div className="text-center space-y-1.5">
+              <CheckCircle2 className="no-print w-11 h-11 text-emerald-600 mx-auto" />
+              <div className="text-lg font-bold text-neutral-900">কাউন্টার ক্লোজ সম্পন্ন</div>
+              <div className="text-xs text-neutral-500">
+                স্বপ্ন সুপার শপ · {closedSummary.cashierName} (@{closedSummary.cashierUsername})
+              </div>
             </div>
-            <div className="flex flex-col gap-2 pt-2">
+
+            <div className="rounded-xl border border-neutral-200 divide-y divide-neutral-100 text-xs tabular-nums">
+              <div className="px-3.5 py-2 flex justify-between">
+                <span className="text-neutral-500">ওপেন সময়</span>
+                <span className="font-medium text-neutral-900">
+                  {formatBnDateTime(closedSummary.openedAt)}
+                </span>
+              </div>
+              <div className="px-3.5 py-2 flex justify-between">
+                <span className="text-neutral-500">ক্লোজ সময়</span>
+                <span className="font-medium text-neutral-900">
+                  {formatBnDateTime(closedSummary.closedAt)}
+                </span>
+              </div>
+              <div className="px-3.5 py-2 flex justify-between">
+                <span className="text-neutral-600">ফ্লোট ক্যাশ</span>
+                <span className="font-semibold">{formatTaka(closedSummary.floatCash)}</span>
+              </div>
+              <div className="px-3.5 py-2 flex justify-between">
+                <span className="text-neutral-600">মোট সেলস</span>
+                <span className="font-semibold">{formatTaka(closedSummary.totalSales)}</span>
+              </div>
+              <div className="px-3.5 py-2 flex justify-between">
+                <span className="text-neutral-600">নগদ সেলস</span>
+                <span className="font-semibold">{formatTaka(closedSummary.cashSales)}</span>
+              </div>
+              {closedSummary.otherSales > 0 && (
+                <div className="px-3.5 py-2 flex justify-between">
+                  <span className="text-neutral-600">ডিজিটাল / কার্ড সেলস</span>
+                  <span className="font-semibold">{formatTaka(closedSummary.otherSales)}</span>
+                </div>
+              )}
+              <div className="px-3.5 py-2.5 flex justify-between bg-emerald-50 font-bold text-emerald-900 text-sm">
+                <span>ট্যালি ক্যাশ</span>
+                <span>{formatTaka(closedSummary.expected)}</span>
+              </div>
+            </div>
+
+            <div className="no-print flex flex-col gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg bg-[#DC0015] hover:bg-[#B80012] text-white text-sm font-semibold cursor-pointer"
+              >
+                <Printer className="w-4 h-4" />
+                <span>সামারি প্রিন্ট করুন</span>
+              </button>
               <a
                 href={mailHref}
                 className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg border border-neutral-300 hover:bg-neutral-50 text-sm font-medium text-neutral-800"

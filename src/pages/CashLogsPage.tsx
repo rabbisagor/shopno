@@ -1,9 +1,11 @@
+import { useState } from 'react';
 import { Navigate } from 'react-router-dom';
-import { CheckCheck, Lock, LockOpen, Mail } from 'lucide-react';
+import { CheckCheck, Lock, LockOpen, Mail, Printer } from 'lucide-react';
 import { ADMIN_ALERT_EMAIL, useStore } from '../context/StoreContext';
-import type { CashEventType } from '../types';
+import type { CashEventType, CashSession } from '../types';
 import { formatBnDateTime, formatTaka, toBnNumber } from '../utils/bn';
 import { AdminHeader } from '../components/AdminHeaderMenu';
+import { CounterCloseSummaryModal } from '../components/PrintSummaryModal';
 
 const EVENT_META: Record<CashEventType, { label: string; color: string }> = {
   counter_open: {
@@ -26,6 +28,7 @@ const EVENT_META: Record<CashEventType, { label: string; color: string }> = {
 
 export function CashLogsPage() {
   const { user, cashSessions, cashLogs, getSessionStats, markAllCashLogsRead } = useStore();
+  const [printSession, setPrintSession] = useState<CashSession | null>(null);
 
   if (!user) return <Navigate to="/login" replace />;
   if (user.role !== 'super_admin') {
@@ -33,6 +36,7 @@ export function CashLogsPage() {
   }
 
   const activeSessions = cashSessions.filter((s) => s.status === 'open');
+  const closedSessions = cashSessions.filter((s) => s.status === 'closed');
   const unreadCount = cashLogs.filter((l) => !l.readByAdmin).length;
 
   const buildMailHref = (log: (typeof cashLogs)[number]) => {
@@ -131,6 +135,50 @@ export function CashLogsPage() {
           </section>
         )}
 
+        {/* Closed Cash Counter Summaries (re-printable anytime) */}
+        {closedSessions.length > 0 && (
+          <section className="bg-white border border-neutral-200 rounded-xl overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-neutral-200 flex items-center justify-between">
+              <h2 className="text-sm font-bold text-neutral-900">ক্লোজড কাউন্টার সামারি</h2>
+              <span className="text-xs text-neutral-500 tabular-nums">
+                {toBnNumber(closedSessions.length)}টি
+              </span>
+            </div>
+            <div className="divide-y divide-neutral-100">
+              {closedSessions.map((cs) => (
+                <div
+                  key={cs.id}
+                  className="px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs sm:text-sm"
+                >
+                  <div className="space-y-0.5 min-w-0">
+                    <div className="font-bold text-neutral-900">{cs.cashierName}</div>
+                    <div className="text-xs text-neutral-500 tabular-nums">
+                      {formatBnDateTime(cs.openedAt)} —{' '}
+                      {cs.closedAt ? formatBnDateTime(cs.closedAt) : ''}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-3 shrink-0 tabular-nums">
+                    <div className="text-right">
+                      <div className="text-[11px] text-neutral-500">সেলস</div>
+                      <div className="font-bold text-[#DC0015]">
+                        {formatTaka(cs.totalSales ?? 0)}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setPrintSession(cs)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-neutral-300 bg-white hover:bg-neutral-50 text-xs font-medium text-neutral-800 cursor-pointer"
+                    >
+                      <Printer className="w-3.5 h-3.5" />
+                      <span>প্রিন্ট</span>
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
         {/* Full Audit Log */}
         <section className="bg-white border border-neutral-200 rounded-xl overflow-hidden">
           <div className="px-5 py-3.5 border-b border-neutral-200 flex items-center justify-between">
@@ -202,6 +250,7 @@ export function CashLogsPage() {
           )}
         </section>
       </main>
+      <CounterCloseSummaryModal session={printSession} onClose={() => setPrintSession(null)} />
     </div>
   );
 }

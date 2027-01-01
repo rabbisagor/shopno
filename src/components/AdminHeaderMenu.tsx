@@ -5,6 +5,7 @@ import {
   Boxes,
   Calculator,
   ClipboardList,
+  Clock,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -30,6 +31,7 @@ interface NavItem {
 const NAV_ITEMS: NavItem[] = [
   { to: '/dashboard', label: 'ড্যাশবোর্ড', icon: LayoutDashboard },
   { to: '/sales-report', label: 'সেলস রিপোর্ট', icon: BarChart3, adminOnly: true },
+  { to: '/shifts', label: 'শিফট', icon: Clock, adminOnly: true },
   { to: '/pos', label: 'পিওএস', icon: Calculator },
   { to: '/stock', label: 'স্টক', icon: Boxes },
   { to: '/customers', label: 'কাস্টমার', icon: Users, adminOnly: true },
