@@ -1,6 +1,6 @@
 import { FormEvent, useMemo, useState } from 'react';
-import { Navigate } from 'react-router-dom';
-import { Eye, EyeOff, MapPin, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
+import { Link, Navigate } from 'react-router-dom';
+import { ExternalLink, Eye, EyeOff, MapPin, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import type { AccountRecord } from '../types';
 import { formatBnDateTime, toBnNumber } from '../utils/bn';
@@ -163,9 +163,25 @@ export function CustomersPage() {
                 className="bg-white border border-neutral-200 rounded-xl p-4 space-y-3"
               >
                 <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="font-bold text-neutral-900 truncate">{acc.name}</div>
-                    <div className="text-xs text-neutral-500 truncate">@{acc.username}</div>
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    {acc.avatar ? (
+                      <img
+                        src={acc.avatar}
+                        alt={acc.name}
+                        className="w-10 h-10 rounded-full object-cover border border-neutral-200 shrink-0"
+                      />
+                    ) : (
+                      <div className="w-10 h-10 rounded-full bg-[#FEF2F2] text-[#DC0015] font-bold flex items-center justify-center shrink-0">
+                        {acc.name.slice(0, 1)}
+                      </div>
+                    )}
+                    <div className="min-w-0">
+                      <div className="font-bold text-neutral-900 truncate">{acc.name}</div>
+                      <div className="text-xs text-neutral-500 truncate">
+                        /{acc.username}
+                        {acc.memberNumber ? ` · ${acc.memberNumber}` : ''}
+                      </div>
+                    </div>
                   </div>
                   <div className="text-right shrink-0">
                     <div className="text-xs text-neutral-500">পয়েন্ট</div>
@@ -239,23 +255,37 @@ export function CustomersPage() {
                   </div>
                 </div>
 
-                <div className="flex items-center justify-end gap-1.5 pt-2 border-t border-neutral-100">
-                  <button
-                    type="button"
-                    onClick={() => openEdit(acc)}
-                    aria-label="সম্পাদনা"
-                    className="p-2 rounded-lg border border-neutral-200 text-neutral-600 hover:text-neutral-900 cursor-pointer"
+                <div className="flex items-center justify-between gap-2 pt-2 border-t border-neutral-100">
+                  <Link
+                    to={`/${acc.username}`}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#DC0015] hover:underline whitespace-nowrap"
                   >
-                    <Pencil className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => deleteAccount(acc.username)}
-                    aria-label="মুছুন"
-                    className="p-2 rounded-lg border border-neutral-200 text-neutral-500 hover:text-[#DC0015] hover:bg-red-50 cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span>
+                      কার্ড ও হিস্টরি
+                      {acc.changeHistory && acc.changeHistory.length > 0
+                        ? ` (${toBnNumber(acc.changeHistory.length)})`
+                        : ''}
+                    </span>
+                  </Link>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => openEdit(acc)}
+                      aria-label="সম্পাদনা"
+                      className="p-2 rounded-lg border border-neutral-200 text-neutral-600 hover:text-neutral-900 cursor-pointer"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => deleteAccount(acc.username)}
+                      aria-label="মুছুন"
+                      className="p-2 rounded-lg border border-neutral-200 text-neutral-500 hover:text-[#DC0015] hover:bg-red-50 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
               </div>
             );

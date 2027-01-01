@@ -13,10 +13,11 @@ export function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
 
-  const getRedirectPath = () => '/dashboard';
+  const getRedirectPath = (role: string, uname: string) =>
+    role === 'customer' ? `/${uname}` : '/dashboard';
 
   if (user) {
-    return <Navigate to={getRedirectPath()} replace />;
+    return <Navigate to={getRedirectPath(user.role, user.username)} replace />;
   }
 
   const handleSubmit = (e: FormEvent) => {
@@ -27,7 +28,7 @@ export function LoginPage() {
       setError('ইউজারনেম / ফোন নাম্বার বা পাসওয়ার্ড ভুল');
       return;
     }
-    navigate(getRedirectPath(), { replace: true });
+    navigate(getRedirectPath(matched.role, matched.username), { replace: true });
   };
 
   return (

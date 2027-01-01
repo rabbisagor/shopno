@@ -11,6 +11,7 @@ import { CashiersPage } from './pages/CashiersPage';
 import { OffersPage } from './pages/OffersPage';
 import { SuppliersPage } from './pages/SuppliersPage';
 import { CashLogsPage } from './pages/CashLogsPage';
+import { CustomerProfilePage } from './pages/CustomerProfilePage';
 
 export default function App() {
   return (
@@ -29,6 +30,7 @@ export default function App() {
           <Route path="/offers" element={<OffersPage />} />
           <Route path="/suppliers" element={<SuppliersPage />} />
           <Route path="/cash-logs" element={<CashLogsPage />} />
+          <Route path="/:username" element={<CustomerProfilePage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </BrowserRouter>

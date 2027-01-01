@@ -1,5 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import type {
+  AccountChangeEntry,
+  AccountChangeField,
   AccountRecord,
   AuthUser,
   CashEventLog,
@@ -75,6 +77,58 @@ const BN_DIGIT_MAP: Record<string, string> = {
   '৮': '8',
   '৯': '9',
 };
+
+export const RESERVED_USERNAMES = new Set([
+  'login',
+  'dashboard',
+  'admin',
+  'pos',
+  'sales-report',
+  'stock',
+  'customers',
+  'cashiers',
+  'offers',
+  'suppliers',
+  'cash-logs',
+  'api',
+  'assets',
+  'shop',
+]);
+
+export function computeValidThru(offsetYears = 2): string {
+  const d = new Date();
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const yyyy = String(d.getFullYear() + offsetYears);
+  return `${mm}/${yyyy}`;
+}
+
+export function generateMemberNumber(seed: string): string {
+  let h = 2166136261;
+  for (let i = 0; i < seed.length; i++) {
+    h ^= seed.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  const positive = Math.abs(h);
+  const partA = String(1000 + (positive % 9000));
+  const partB = String(1000 + (Math.floor(positive / 9000) % 9000));
+  return `SHW-${partA}-${partB}`;
+}
+
+function ensureCustomerCardFields(list: AccountRecord[]): AccountRecord[] {
+  return list.map((acc) => {
+    if (acc.role !== 'customer') return acc;
+    const nextMemberNo = acc.memberNumber || generateMemberNumber(acc.username);
+    const nextValidThru = acc.validThru || computeValidThru(2);
+    if (nextMemberNo === acc.memberNumber && nextValidThru === acc.validThru) {
+      return acc;
+    }
+    return {
+      ...acc,
+      memberNumber: nextMemberNo,
+      validThru: nextValidThru,
+    };
+  });
+}
 
 export function normalizePhone(raw?: string): string {
   if (!raw) return '';
@@ -162,9 +216,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   );
   const [accounts, setAccounts] = useState<AccountRecord[]>(() => {
     const stored = readStorage<AccountRecord[]>(STORAGE_KEYS.accounts, []);
-    if (stored.length > 0) return stored;
-    writeStorage(STORAGE_KEYS.accounts, INITIAL_ACCOUNTS);
-    return INITIAL_ACCOUNTS;
+    if (stored.length > 0) return ensureCustomerCardFields(stored);
+    const seeded = ensureCustomerCardFields(INITIAL_ACCOUNTS);
+    writeStorage(STORAGE_KEYS.accounts, seeded);
+    return seeded;
   });
   const [products, setProducts] = useState<Product[]>(() => {
     const seeded = readStorage<boolean>(STORAGE_KEYS.seeded, false);
@@ -436,6 +491,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       const cleanPhone = input.phone?.trim() || undefined;
       const normPhone = normalizePhone(cleanPhone);
       if (!uname) return { ok: false, error: 'ইউজারনেম দিন' };
+      if (!/^[a-z0-9._-]+$/.test(uname)) {
+        return { ok: false, error: 'ইউজারনেমে শুধু ইংরেজি ছোট হাতের অক্ষর, সংখ্যা, ডট বা আন্ডারস্কোর ব্যবহার করুন' };
+      }
+      if (input.role === 'customer' && RESERVED_USERNAMES.has(uname)) {
+        return { ok: false, error: 'এই ইউজারনেম ব্যবহার করা যাবে না, অন্য একটি দিন' };
+      }
       if (!input.password) return { ok: false, error: 'পাসওয়ার্ড দিন' };
       if (accounts.some((a) => a.username.toLowerCase() === uname)) {
         return { ok: false, error: 'এই ইউজারনেম আগেই আছে' };
@@ -447,6 +508,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       ) {
         return { ok: false, error: 'এই ফোন নাম্বার দিয়ে আগেই অ্যাকাউন্ট আছে' };
       }
+      let memberNumber = input.memberNumber;
+      if (input.role === 'customer' && !memberNumber) {
+        const candidate = generateMemberNumber(`${uname}-${Date.now()}`);
+        memberNumber = accounts.some((a) => a.memberNumber === candidate)
+          ? generateMemberNumber(`${uname}-${Math.random()}`)
+          : candidate;
+      }
       setAccounts((prev) => [
         {
           ...input,
@@ -457,6 +525,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           email: input.email?.trim() || undefined,
           location: input.location?.trim() || undefined,
           points: Math.max(0, Math.floor(input.points || 0)),
+          memberNumber: input.role === 'customer' ? memberNumber : input.memberNumber,
+          validThru:
+            input.role === 'customer' ? input.validThru || computeValidThru(2) : input.validThru,
+          changeHistory: input.changeHistory ?? [],
         },
         ...prev,
       ]);
@@ -470,8 +542,17 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       originalUsername: string,
       patch: Partial<Omit<AccountRecord, 'username'>> & { username?: string }
     ): { ok: boolean; error?: string } => {
+      const target = accounts.find(
+        (a) => a.username.toLowerCase() === originalUsername.toLowerCase()
+      );
       const nextUname = (patch.username ?? originalUsername).trim().toLowerCase();
       if (!nextUname) return { ok: false, error: 'ইউজারনেম দিন' };
+      if (
+        nextUname !== originalUsername.toLowerCase() &&
+        (!/^[a-z0-9._-]+$/.test(nextUname) || RESERVED_USERNAMES.has(nextUname))
+      ) {
+        return { ok: false, error: 'এই ইউজারনেম ব্যবহার করা যাবে না' };
+      }
       if (
         nextUname !== originalUsername.toLowerCase() &&
         accounts.some((a) => a.username.toLowerCase() === nextUname)
@@ -493,31 +574,81 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       ) {
         return { ok: false, error: 'এই ফোন নাম্বার আগেই ব্যবহৃত হচ্ছে' };
       }
+
+      const actor = user?.name || user?.username || 'সিস্টেম';
+      const nowIso = new Date().toISOString();
+      const newHistoryEntries: AccountChangeEntry[] = [];
+
+      if (target) {
+        const pushChange = (field: AccountChangeField, oldVal?: string, newVal?: string) => {
+          const cleanOld = oldVal?.trim() || undefined;
+          const cleanNew = newVal?.trim() || undefined;
+          if (cleanOld !== cleanNew) {
+            newHistoryEntries.push({
+              id: createId('chg'),
+              field,
+              oldValue: field === 'avatar' ? (cleanOld ? 'আগের ছবি' : undefined) : cleanOld,
+              newValue: field === 'avatar' ? (cleanNew ? 'নতুন ছবি' : undefined) : cleanNew,
+              changedAt: nowIso,
+              changedBy: actor,
+            });
+          }
+        };
+
+        if (patch.name !== undefined) pushChange('name', target.name, patch.name.trim() || nextUname);
+        if (patch.avatar !== undefined) pushChange('avatar', target.avatar, patch.avatar);
+        if (patch.phone !== undefined) pushChange('phone', target.phone, nextPhone);
+        if (patch.whatsapp !== undefined) pushChange('whatsapp', target.whatsapp, patch.whatsapp);
+        if (patch.email !== undefined) pushChange('email', target.email, patch.email);
+        if (patch.location !== undefined) pushChange('location', target.location, patch.location);
+      }
+
       setAccounts((prev) =>
-        prev.map((a) =>
-          a.username.toLowerCase() === originalUsername.toLowerCase()
-            ? {
-                ...a,
-                ...patch,
-                username: nextUname,
-                name: (patch.name ?? a.name).trim() || nextUname,
-                phone: patch.phone !== undefined ? nextPhone : a.phone,
-                whatsapp:
-                  patch.whatsapp !== undefined ? patch.whatsapp?.trim() || undefined : a.whatsapp,
-                email: patch.email !== undefined ? patch.email?.trim() || undefined : a.email,
-                location:
-                  patch.location !== undefined ? patch.location?.trim() || undefined : a.location,
-                points:
-                  patch.points !== undefined
-                    ? Math.max(0, Math.floor(patch.points))
-                    : a.points,
-              }
-            : a
-        )
+        prev.map((a) => {
+          if (a.username.toLowerCase() !== originalUsername.toLowerCase()) return a;
+          const nextName = (patch.name ?? a.name).trim() || nextUname;
+          const mergedHistory =
+            newHistoryEntries.length > 0
+              ? [...newHistoryEntries, ...(a.changeHistory ?? [])].slice(0, 50)
+              : a.changeHistory ?? [];
+          return {
+            ...a,
+            ...patch,
+            username: nextUname,
+            name: nextName,
+            phone: patch.phone !== undefined ? nextPhone : a.phone,
+            whatsapp:
+              patch.whatsapp !== undefined ? patch.whatsapp?.trim() || undefined : a.whatsapp,
+            email: patch.email !== undefined ? patch.email?.trim() || undefined : a.email,
+            location:
+              patch.location !== undefined ? patch.location?.trim() || undefined : a.location,
+            points:
+              patch.points !== undefined
+                ? Math.max(0, Math.floor(patch.points))
+                : a.points,
+            memberNumber:
+              a.role === 'customer'
+                ? patch.memberNumber || a.memberNumber || generateMemberNumber(nextUname)
+                : a.memberNumber,
+            validThru:
+              a.role === 'customer'
+                ? patch.validThru || a.validThru || computeValidThru(2)
+                : a.validThru,
+            changeHistory: mergedHistory,
+          };
+        })
       );
+
+      if (user && user.username.toLowerCase() === originalUsername.toLowerCase()) {
+        const nextName = (patch.name ?? user.name).trim() || nextUname;
+        if (nextName !== user.name || nextUname !== user.username) {
+          setUser({ ...user, username: nextUname, name: nextName });
+        }
+      }
+
       return { ok: true };
     },
-    [accounts]
+    [accounts, user]
   );
 
   const deleteAccount = useCallback((username: string) => {

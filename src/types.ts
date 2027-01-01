@@ -6,6 +6,23 @@ export interface AuthUser {
   role: UserRole;
 }
 
+export type AccountChangeField =
+  | 'name'
+  | 'avatar'
+  | 'phone'
+  | 'whatsapp'
+  | 'email'
+  | 'location';
+
+export interface AccountChangeEntry {
+  id: string;
+  field: AccountChangeField;
+  oldValue?: string;
+  newValue?: string;
+  changedAt: string;
+  changedBy: string;
+}
+
 export interface AccountRecord {
   username: string;
   password: string;
@@ -19,6 +36,10 @@ export interface AccountRecord {
   lastLat?: number;
   lastLng?: number;
   locationUpdatedAt?: string;
+  avatar?: string;
+  memberNumber?: string;
+  validThru?: string;
+  changeHistory?: AccountChangeEntry[];
 }
 
 export interface Product {
