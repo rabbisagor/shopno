@@ -37,7 +37,7 @@ const STORAGE_KEYS = {
   products: 'shopno_v3_products',
   categories: 'shopno_v3_categories',
   sales: 'shopno_v3_sales',
-  seeded: 'shopno_v4_catalog_seeded',
+  seeded: 'shopno_v7_shwapno_seeded',
   offers: 'shopno_v4_offers',
   offersSeeded: 'shopno_v4_offers_seeded',
   suppliers: 'shopno_v4_suppliers',
@@ -289,9 +289,19 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [products, setProducts] = useState<Product[]>(() => {
     const seeded = readStorage<boolean>(STORAGE_KEYS.seeded, false);
     if (!seeded) {
-      const initialWithExpiry = ensureProductExpiryDates(INITIAL_PRODUCTS);
+      const existing = readStorage<Product[]>(STORAGE_KEYS.products, []);
+      const customAdded = existing.filter((p) => p.id.startsWith('prd-'));
+      const existingCodes = new Set(customAdded.map((p) => p.code));
+      const merged = [
+        ...customAdded,
+        ...INITIAL_PRODUCTS.filter((p) => !existingCodes.has(p.code)),
+      ];
+      const initialWithExpiry = ensureProductExpiryDates(merged);
+      const mergedCats = Array.from(
+        new Set([...INITIAL_CATEGORIES, ...customAdded.map((p) => p.category).filter(Boolean)])
+      );
       writeStorage(STORAGE_KEYS.seeded, true);
-      writeStorage(STORAGE_KEYS.categories, INITIAL_CATEGORIES);
+      writeStorage(STORAGE_KEYS.categories, mergedCats);
       writeStorage(STORAGE_KEYS.products, initialWithExpiry);
       return initialWithExpiry;
     }

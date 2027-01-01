@@ -1,4 +1,4 @@
-import { ChangeEvent, FormEvent, useMemo, useState } from 'react';
+import { ChangeEvent, FormEvent, useEffect, useMemo, useState } from 'react';
 import { Navigate } from 'react-router-dom';
 import {
   Minus,
@@ -68,6 +68,7 @@ export function StockPage() {
   const [catFilter, setCatFilter] = useState('all');
   const [onlyLowStock, setOnlyLowStock] = useState(false);
   const [onlyExpiring, setOnlyExpiring] = useState(false);
+  const [visibleCount, setVisibleCount] = useState(60);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Product | null>(null);
@@ -99,6 +100,15 @@ export function StockPage() {
       );
     });
   }, [products, search, catFilter, onlyLowStock, onlyExpiring]);
+
+  const visibleProducts = useMemo(
+    () => filtered.slice(0, visibleCount),
+    [filtered, visibleCount]
+  );
+
+  useEffect(() => {
+    setVisibleCount(60);
+  }, [search, catFilter, onlyLowStock, onlyExpiring]);
 
   const stats = useMemo(() => {
     const totalUnits = products.reduce((sum, p) => sum + p.stock, 0);
@@ -293,7 +303,7 @@ export function StockPage() {
 
         {/* Mobile Cards */}
         <div className="md:hidden space-y-3">
-          {filtered.map((p) => (
+          {visibleProducts.map((p) => (
             <div
               key={p.id}
               className="bg-white border border-neutral-200 rounded-xl p-3.5 space-y-3"
@@ -387,7 +397,7 @@ export function StockPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-neutral-100">
-                {filtered.map((p) => (
+                {visibleProducts.map((p) => (
                   <tr key={p.id} className="hover:bg-neutral-50/70">
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-3">
@@ -467,6 +477,21 @@ export function StockPage() {
             </table>
           </div>
         </div>
+
+        {filtered.length > visibleCount && (
+          <div className="flex flex-col items-center gap-1.5 pt-1">
+            <button
+              type="button"
+              onClick={() => setVisibleCount((prev) => prev + 60)}
+              className="px-5 py-2 rounded-lg bg-white border border-neutral-300 hover:border-[#DC0015] hover:text-[#DC0015] text-sm font-semibold text-neutral-800 transition-colors cursor-pointer"
+            >
+              আরও পণ্য দেখুন ({toBnNumber(filtered.length - visibleCount)}টি বাকি)
+            </button>
+            <span className="text-xs text-neutral-500 tabular-nums">
+              দেখানো হচ্ছে {toBnNumber(visibleProducts.length)} / {toBnNumber(filtered.length)}টি
+            </span>
+          </div>
+        )}
       </main>
 
       {/* Add/Edit Product Modal */}

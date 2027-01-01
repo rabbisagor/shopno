@@ -26,6 +26,8 @@ export function ProductThumb({
     <img
       src={src}
       alt={alt}
+      loading="lazy"
+      decoding="async"
       referrerPolicy="no-referrer"
       onError={() => setFailedSrc(src)}
       className={`${className} object-contain bg-white shrink-0`}

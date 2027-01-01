@@ -20,6 +20,7 @@ interface LocationBannerState {
 export function ShopPage() {
   const {
     products,
+    categories,
     offers,
     user,
     accounts,
@@ -30,6 +31,8 @@ export function ShopPage() {
   } = useStore();
 
   const [query, setQuery] = useState('');
+  const [catFilter, setCatFilter] = useState('all');
+  const [visibleCount, setVisibleCount] = useState(48);
   const [searchOpen, setSearchOpen] = useState(false);
   const [activeProduct, setActiveProduct] = useState<Product | null>(null);
   const [closingModal, setClosingModal] = useState(false);
@@ -274,15 +277,26 @@ export function ShopPage() {
 
   const filteredProducts = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return products;
-    return products.filter(
-      (p) =>
+    return products.filter((p) => {
+      if (catFilter !== 'all' && p.category !== catFilter) return false;
+      if (!q) return true;
+      return (
         p.name.toLowerCase().includes(q) ||
         (p.brand ?? '').toLowerCase().includes(q) ||
         p.category.toLowerCase().includes(q) ||
         p.code.toLowerCase().includes(q)
-    );
-  }, [products, query]);
+      );
+    });
+  }, [catFilter, products, query]);
+
+  const visibleProducts = useMemo(
+    () => filteredProducts.slice(0, visibleCount),
+    [filteredProducts, visibleCount]
+  );
+
+  useEffect(() => {
+    setVisibleCount(48);
+  }, [catFilter, query]);
 
   const closeSearch = () => {
     setQuery('');
@@ -430,60 +444,111 @@ export function ShopPage() {
       </div>
 
       {/* 120fps Motion-Graphics Hero Offers Section */}
-      {!query.trim() && <HeroOffers offers={activeOffers} />}
+      {!query.trim() && catFilter === 'all' && <HeroOffers offers={activeOffers} />}
 
-      {/* Clean Products Grid Only */}
-      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-5 sm:py-6">
+      {/* Clean Products Grid with Category Chips & Pagination */}
+      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-5 sm:py-6 space-y-4 sm:space-y-5">
+        {categories.length > 0 && (
+          <div
+            aria-label="ক্যাটাগরি"
+            className="flex items-center gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          >
+            <button
+              type="button"
+              onClick={() => setCatFilter('all')}
+              className={`px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-medium whitespace-nowrap border transition-colors cursor-pointer shrink-0 ${
+                catFilter === 'all'
+                  ? 'bg-[#DC0015] border-[#DC0015] text-white'
+                  : 'bg-white border-neutral-200 text-neutral-700 hover:bg-neutral-50'
+              }`}
+            >
+              সব ({toBnNumber(products.length)})
+            </button>
+            {categories.map((cat) => (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setCatFilter(cat)}
+                className={`px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-medium whitespace-nowrap border transition-colors cursor-pointer shrink-0 ${
+                  catFilter === cat
+                    ? 'bg-[#DC0015] border-[#DC0015] text-white'
+                    : 'bg-white border-neutral-200 text-neutral-700 hover:bg-neutral-50'
+                }`}
+              >
+                {cat}
+              </button>
+            ))}
+          </div>
+        )}
+
         {filteredProducts.length === 0 ? (
           <div className="bg-white border border-neutral-200 rounded-xl p-12 text-center space-y-2">
             <p className="text-base font-semibold text-neutral-900">কোনো পণ্য পাওয়া যায়নি</p>
             <p className="text-sm text-neutral-500">অন্য নাম দিয়ে আবার চেষ্টা করুন।</p>
           </div>
         ) : (
-          <section className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5">
-            {filteredProducts.map((product) => (
-              <button
-                key={product.id}
-                type="button"
-                onClick={() => openProductModal(product)}
-                className="group text-left bg-white border border-neutral-200 rounded-xl overflow-hidden flex flex-col hover:border-neutral-300 active:scale-[0.98] transition-all cursor-pointer"
-              >
-                <div className="aspect-square sm:aspect-[4/3] w-full overflow-hidden bg-white p-3 sm:p-4 border-b border-neutral-100 flex items-center justify-center">
-                  <ProductThumb
-                    src={product.image}
-                    alt={product.name}
-                    className="w-full h-full object-contain group-hover:scale-[1.04] transition-transform duration-200 gpu-layer"
-                  />
-                </div>
-                <div className="p-3 sm:p-4 flex-1 flex flex-col justify-between gap-2">
-                  <div>
-                    <div className="text-xs text-neutral-500 truncate">
-                      {product.brand || product.category}
-                      <span aria-hidden="true" className="mx-1">
-                        ·
-                      </span>
-                      {product.unit}
+          <>
+            <section className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5">
+              {visibleProducts.map((product) => (
+                <button
+                  key={product.id}
+                  type="button"
+                  onClick={() => openProductModal(product)}
+                  className="group text-left bg-white border border-neutral-200 rounded-xl overflow-hidden flex flex-col hover:border-neutral-300 active:scale-[0.98] transition-all cursor-pointer"
+                >
+                  <div className="aspect-square sm:aspect-[4/3] w-full overflow-hidden bg-white p-3 sm:p-4 border-b border-neutral-100 flex items-center justify-center">
+                    <ProductThumb
+                      src={product.image}
+                      alt={product.name}
+                      className="w-full h-full object-contain group-hover:scale-[1.04] transition-transform duration-200 gpu-layer"
+                    />
+                  </div>
+                  <div className="p-3 sm:p-4 flex-1 flex flex-col justify-between gap-2">
+                    <div>
+                      <div className="text-xs text-neutral-500 truncate">
+                        {product.brand || product.category}
+                        <span aria-hidden="true" className="mx-1">
+                          ·
+                        </span>
+                        {product.unit}
+                      </div>
+                      <h2 className="text-sm sm:text-base font-semibold text-neutral-900 line-clamp-2 mt-0.5 leading-snug">
+                        {product.name}
+                      </h2>
                     </div>
-                    <h2 className="text-sm sm:text-base font-semibold text-neutral-900 line-clamp-2 mt-0.5 leading-snug">
-                      {product.name}
-                    </h2>
+                    <div className="flex items-baseline justify-between gap-2">
+                      <span className="text-base sm:text-lg font-bold text-[#DC0015] tabular-nums">
+                        {formatTaka(product.price)}
+                      </span>
+                      <span
+                        className={`text-xs ${
+                          product.stock > 0 ? 'text-neutral-500' : 'text-[#DC0015]'
+                        }`}
+                      >
+                        {product.stock > 0 ? 'উপলব্ধ' : 'স্টক শেষ'}
+                      </span>
+                    </div>
                   </div>
-                  <div className="flex items-baseline justify-between gap-2">
-                    <span className="text-base sm:text-lg font-bold text-[#DC0015] tabular-nums">
-                      {formatTaka(product.price)}
-                    </span>
-                    <span
-                      className={`text-xs ${
-                        product.stock > 0 ? 'text-neutral-500' : 'text-[#DC0015]'
-                      }`}
-                    >
-                      {product.stock > 0 ? 'উপলব্ধ' : 'স্টক শেষ'}
-                    </span>
-                  </div>
-                </div>
-              </button>
-            ))}
-          </section>
+                </button>
+              ))}
+            </section>
+
+            {filteredProducts.length > visibleCount && (
+              <div className="pt-2 flex flex-col items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setVisibleCount((prev) => prev + 48)}
+                  className="px-6 py-2.5 rounded-full bg-white border border-neutral-300 hover:border-[#DC0015] hover:text-[#DC0015] text-sm font-semibold text-neutral-800 transition-colors cursor-pointer"
+                >
+                  আরও দেখুন ({toBnNumber(filteredProducts.length - visibleCount)}টি বাকি)
+                </button>
+                <span className="text-xs text-neutral-500 tabular-nums">
+                  দেখানো হচ্ছে {toBnNumber(visibleProducts.length)} /{' '}
+                  {toBnNumber(filteredProducts.length)}টি পণ্য
+                </span>
+              </div>
+            )}
+          </>
         )}
       </main>
 
