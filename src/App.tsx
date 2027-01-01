@@ -12,6 +12,7 @@ import { OffersPage } from './pages/OffersPage';
 import { SuppliersPage } from './pages/SuppliersPage';
 import { CashLogsPage } from './pages/CashLogsPage';
 import { ShiftsPage } from './pages/ShiftsPage';
+import { VisitorsPage } from './pages/VisitorsPage';
 import { CustomerProfilePage } from './pages/CustomerProfilePage';
 
 export default function App() {
@@ -32,6 +33,7 @@ export default function App() {
           <Route path="/offers" element={<OffersPage />} />
           <Route path="/suppliers" element={<SuppliersPage />} />
           <Route path="/cash-logs" element={<CashLogsPage />} />
+          <Route path="/visitors" element={<VisitorsPage />} />
           <Route path="/:username" element={<CustomerProfilePage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

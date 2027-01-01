@@ -177,5 +177,33 @@ export interface StoreShift {
   note?: string;
 }
 
+export interface DeliveryZoneConfig {
+  areaLabel: string;
+  centerLat: number;
+  centerLng: number;
+  radiusKm: number;
+}
+
+export interface VisitorLog {
+  id: string;
+  visitedAt: string;
+  lat?: number;
+  lng?: number;
+  areaName?: string;
+  inDeliveryArea?: boolean;
+  distanceKm?: number;
+  locationStatus: 'tracked' | 'denied' | 'unsupported' | 'pending';
+  customerUsername?: string;
+  customerName?: string;
+  phone?: string;
+  browser: string;
+  device: string;
+  os: string;
+  networkType?: string;
+  downlinkMbps?: number;
+  screenSize: string;
+  language: string;
+}
+
 
 

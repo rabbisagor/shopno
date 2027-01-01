@@ -8,6 +8,7 @@ import {
   Clock,
   Lock,
   LockOpen,
+  MapPinned,
   Printer,
   Sparkles,
   Store,
@@ -318,6 +319,12 @@ export function AdminDashboardPage() {
       icon: ClipboardList,
       bg: 'bg-gradient-to-br from-[#334155] via-[#1E293B] to-[#0F172A]',
       badge: unreadLogs,
+    },
+    {
+      to: '/visitors',
+      label: 'ভিজিটর',
+      icon: MapPinned,
+      bg: 'bg-gradient-to-br from-[#0284C7] via-[#0369A1] to-[#082F49]',
     },
     {
       to: '/',

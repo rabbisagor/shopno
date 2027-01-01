@@ -8,6 +8,7 @@ import {
   Clock,
   LayoutDashboard,
   LogOut,
+  MapPinned,
   Menu,
   Sparkles,
   Store,
@@ -39,6 +40,7 @@ const NAV_ITEMS: NavItem[] = [
   { to: '/offers', label: 'অফার', icon: Sparkles, adminOnly: true },
   { to: '/suppliers', label: 'সরবরাহকারী', icon: Truck, adminOnly: true },
   { to: '/cash-logs', label: 'ক্যাশ লগ', icon: ClipboardList, adminOnly: true, showBadge: true },
+  { to: '/visitors', label: 'ভিজিটর', icon: MapPinned, adminOnly: true },
   { to: '/', label: 'অনলাইন শপ', icon: Store },
 ];
 

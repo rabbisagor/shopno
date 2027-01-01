@@ -1,21 +1,228 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Search, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Loader2, MapPin, MapPinOff, RefreshCw, Search, X } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import type { Product } from '../types';
 import { formatTaka, toBnNumber } from '../utils/bn';
+import { haversineKm, parseClientInfo, reverseGeocodeArea } from '../utils/visitorInfo';
 import { BrandLogo } from '../components/BrandLogo';
 import { ProductThumb } from '../components/ProductThumb';
 import { HeroOffers } from '../components/HeroOffers';
 
+const VISITOR_SESSION_KEY = 'shopno_home_visitor_log_id';
+
+interface LocationBannerState {
+  status: 'pending' | 'tracked' | 'denied' | 'unsupported';
+  areaName?: string;
+  inDeliveryArea?: boolean;
+  distanceKm?: number;
+}
+
 export function ShopPage() {
-  const { products, offers } = useStore();
+  const {
+    products,
+    offers,
+    user,
+    accounts,
+    visitorLogs,
+    deliveryZone,
+    recordVisitorLog,
+    updateVisitorLog,
+  } = useStore();
 
   const [query, setQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
   const [activeProduct, setActiveProduct] = useState<Product | null>(null);
   const [closingModal, setClosingModal] = useState(false);
+  const [locState, setLocState] = useState<LocationBannerState>({ status: 'pending' });
   const inputRef = useRef<HTMLInputElement | null>(null);
   const closeTimerRef = useRef<number | null>(null);
+  const logIdRef = useRef<string | null>(null);
+  const trackedRef = useRef(false);
+
+  const memberAccount = useMemo(() => {
+    if (!user) return undefined;
+    return accounts.find((a) => a.username.toLowerCase() === user.username.toLowerCase());
+  }, [accounts, user]);
+
+  const runLocationCheck = useCallback(
+    (ensureLog: boolean) => {
+      let currentLogId = logIdRef.current;
+      if (!currentLogId && typeof window !== 'undefined') {
+        currentLogId = window.sessionStorage.getItem(VISITOR_SESSION_KEY);
+      }
+
+      if (!currentLogId && ensureLog) {
+        const client = parseClientInfo();
+        const created = recordVisitorLog({
+          locationStatus: 'pending',
+          customerUsername: user?.username,
+          customerName: user?.name,
+          phone: memberAccount?.phone,
+          browser: client.browser,
+          device: client.device,
+          os: client.os,
+          networkType: client.networkType,
+          downlinkMbps: client.downlinkMbps,
+          screenSize: client.screenSize,
+          language: client.language,
+        });
+        currentLogId = created.id;
+        logIdRef.current = created.id;
+        try {
+          window.sessionStorage.setItem(VISITOR_SESSION_KEY, created.id);
+        } catch {
+          // ignore storage errors
+        }
+      } else if (currentLogId) {
+        logIdRef.current = currentLogId;
+      }
+
+      if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
+        setLocState({ status: 'unsupported' });
+        if (currentLogId) {
+          updateVisitorLog(currentLogId, { locationStatus: 'unsupported' });
+        }
+        return;
+      }
+
+      setLocState((prev) => ({ ...prev, status: 'pending' }));
+
+      navigator.geolocation.getCurrentPosition(
+        async (pos) => {
+          const lat = pos.coords.latitude;
+          const lng = pos.coords.longitude;
+          const distanceKm = haversineKm(
+            lat,
+            lng,
+            deliveryZone.centerLat,
+            deliveryZone.centerLng
+          );
+          const inDeliveryArea = distanceKm <= deliveryZone.radiusKm;
+          const coordFallback = `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+
+          setLocState({
+            status: 'tracked',
+            areaName: coordFallback,
+            inDeliveryArea,
+            distanceKm,
+          });
+
+          if (currentLogId) {
+            updateVisitorLog(currentLogId, {
+              locationStatus: 'tracked',
+              lat,
+              lng,
+              areaName: coordFallback,
+              inDeliveryArea,
+              distanceKm,
+              ...(user
+                ? {
+                    customerUsername: user.username,
+                    customerName: user.name,
+                    phone: memberAccount?.phone,
+                  }
+                : {}),
+            });
+          }
+
+          const resolvedArea = await reverseGeocodeArea(lat, lng);
+          if (resolvedArea) {
+            setLocState({
+              status: 'tracked',
+              areaName: resolvedArea,
+              inDeliveryArea,
+              distanceKm,
+            });
+            if (currentLogId) {
+              updateVisitorLog(currentLogId, { areaName: resolvedArea });
+            }
+          }
+        },
+        () => {
+          setLocState({ status: 'denied' });
+          if (currentLogId) {
+            updateVisitorLog(currentLogId, { locationStatus: 'denied' });
+          }
+        },
+        { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 }
+      );
+    },
+    [
+      deliveryZone.centerLat,
+      deliveryZone.centerLng,
+      deliveryZone.radiusKm,
+      memberAccount?.phone,
+      recordVisitorLog,
+      updateVisitorLog,
+      user,
+    ]
+  );
+
+  useEffect(() => {
+    if (trackedRef.current) return;
+    trackedRef.current = true;
+
+    let savedId: string | null = null;
+    try {
+      savedId = window.sessionStorage.getItem(VISITOR_SESSION_KEY);
+    } catch {
+      savedId = null;
+    }
+
+    if (savedId) {
+      const existing = visitorLogs.find((v) => v.id === savedId);
+      if (existing) {
+        logIdRef.current = existing.id;
+        if (user && (!existing.customerUsername || !existing.phone)) {
+          updateVisitorLog(existing.id, {
+            customerUsername: user.username,
+            customerName: user.name,
+            phone: memberAccount?.phone,
+          });
+        }
+        if (existing.locationStatus === 'tracked' && existing.lat !== undefined && existing.lng !== undefined) {
+          const dist = haversineKm(
+            existing.lat,
+            existing.lng,
+            deliveryZone.centerLat,
+            deliveryZone.centerLng
+          );
+          const inside = dist <= deliveryZone.radiusKm;
+          setLocState({
+            status: 'tracked',
+            areaName: existing.areaName || `${existing.lat.toFixed(4)}, ${existing.lng.toFixed(4)}`,
+            inDeliveryArea: inside,
+            distanceKm: dist,
+          });
+          if (inside !== existing.inDeliveryArea || dist !== existing.distanceKm) {
+            updateVisitorLog(existing.id, { inDeliveryArea: inside, distanceKm: dist });
+          }
+          return;
+        }
+        if (existing.locationStatus === 'denied' || existing.locationStatus === 'unsupported') {
+          setLocState({ status: existing.locationStatus });
+          return;
+        }
+      } else {
+        try {
+          window.sessionStorage.removeItem(VISITOR_SESSION_KEY);
+        } catch {
+          // ignore
+        }
+      }
+    }
+
+    runLocationCheck(true);
+  }, [
+    deliveryZone.centerLat,
+    deliveryZone.centerLng,
+    deliveryZone.radiusKm,
+    memberAccount?.phone,
+    runLocationCheck,
+    updateVisitorLog,
+    user,
+    visitorLogs,
+  ]);
 
   useEffect(() => {
     if (searchOpen) {
@@ -141,6 +348,86 @@ export function ShopPage() {
           </div>
         </div>
       </header>
+
+      {/* Live Visitor Location & Delivery Area Strip directly below header */}
+      <div
+        role="status"
+        aria-live="polite"
+        className={`border-b text-xs sm:text-[13px] transition-colors ${
+          locState.status === 'tracked'
+            ? locState.inDeliveryArea
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+              : 'bg-amber-50 border-amber-200 text-amber-950'
+            : 'bg-white border-neutral-200 text-neutral-700'
+        }`}
+      >
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-2 flex items-center justify-between gap-2.5 min-h-[38px]">
+          {locState.status === 'pending' && (
+            <div className="flex items-center gap-2 min-w-0">
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-[#DC0015] shrink-0" />
+              <span className="truncate">আপনার লোকেশন যাচাই করা হচ্ছে...</span>
+            </div>
+          )}
+
+          {locState.status === 'tracked' && (
+            <>
+              <div className="flex items-center gap-1.5 min-w-0">
+                <MapPin
+                  className={`w-3.5 h-3.5 shrink-0 ${
+                    locState.inDeliveryArea ? 'text-emerald-600' : 'text-amber-600'
+                  }`}
+                />
+                <span className="font-semibold truncate">
+                  {locState.areaName || deliveryZone.areaLabel}
+                </span>
+                <span aria-hidden="true" className="opacity-40 shrink-0">
+                  ·
+                </span>
+                <span className="shrink-0 font-medium">
+                  {locState.inDeliveryArea ? 'ডেলিভারি এরিয়ার মধ্যে' : 'ডেলিভারি এরিয়ার বাইরে'}
+                </span>
+                {typeof locState.distanceKm === 'number' && (
+                  <span className="hidden sm:inline opacity-70 tabular-nums shrink-0">
+                    ({toBnNumber(locState.distanceKm)} কি.মি.)
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => runLocationCheck(true)}
+                aria-label="লোকেশন পুনরায় যাচাই করুন"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-md hover:bg-black/5 text-[11px] font-medium shrink-0 cursor-pointer transition-colors"
+              >
+                <RefreshCw className="w-3 h-3" />
+                <span className="hidden sm:inline">আপডেট</span>
+              </button>
+            </>
+          )}
+
+          {locState.status === 'denied' && (
+            <button
+              type="button"
+              onClick={() => runLocationCheck(true)}
+              className="flex items-center justify-between gap-2 w-full text-left hover:text-[#DC0015] transition-colors cursor-pointer"
+            >
+              <span className="flex items-center gap-1.5 min-w-0">
+                <MapPinOff className="w-3.5 h-3.5 text-neutral-500 shrink-0" />
+                <span className="truncate">
+                  ডেলিভারি এরিয়া দেখতে লোকেশন চালু করতে ট্যাপ করুন
+                </span>
+              </span>
+              <span className="text-[11px] font-semibold text-[#DC0015] shrink-0">চালু করুন</span>
+            </button>
+          )}
+
+          {locState.status === 'unsupported' && (
+            <div className="flex items-center gap-1.5 min-w-0 text-neutral-500">
+              <MapPinOff className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">এই ডিভাইসে লোকেশন সেবা উপলব্ধ নয়</span>
+            </div>
+          )}
+        </div>
+      </div>
 
       {/* 120fps Motion-Graphics Hero Offers Section */}
       {!query.trim() && <HeroOffers offers={activeOffers} />}

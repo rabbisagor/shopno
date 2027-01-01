@@ -7,6 +7,7 @@ import type {
   CashEventLog,
   CashEventType,
   CashSession,
+  DeliveryZoneConfig,
   DiscountType,
   Offer,
   PaymentMethod,
@@ -15,6 +16,7 @@ import type {
   SaleItem,
   StoreShift,
   Supplier,
+  VisitorLog,
 } from '../types';
 import { INITIAL_CATEGORIES, INITIAL_PRODUCTS } from '../data/catalog';
 import { INITIAL_OFFERS } from '../data/offers';
@@ -43,6 +45,15 @@ const STORAGE_KEYS = {
   cashSessions: 'shopno_v5_cash_sessions',
   cashLogs: 'shopno_v5_cash_logs',
   storeShifts: 'shopno_v6_store_shifts',
+  visitorLogs: 'shopno_v6_visitor_logs',
+  deliveryZone: 'shopno_v6_delivery_zone',
+};
+
+const DEFAULT_DELIVERY_ZONE: DeliveryZoneConfig = {
+  areaLabel: 'ঢাকা',
+  centerLat: 23.8103,
+  centerLng: 90.4125,
+  radiusKm: 15,
 };
 
 function readStorage<T>(key: string, fallback: T): T {
@@ -92,6 +103,8 @@ export const RESERVED_USERNAMES = new Set([
   'offers',
   'suppliers',
   'cash-logs',
+  'shifts',
+  'visitors',
   'api',
   'assets',
   'shop',
@@ -251,6 +264,13 @@ interface StoreContextValue {
   getShiftSummary: (shift: StoreShift) => StoreShiftSummary;
   openStoreShift: (note?: string) => { ok: boolean; error?: string; shift?: StoreShift };
   closeStoreShift: (note?: string) => { ok: boolean; error?: string; shift?: StoreShift };
+
+  visitorLogs: VisitorLog[];
+  deliveryZone: DeliveryZoneConfig;
+  recordVisitorLog: (entry: Omit<VisitorLog, 'id' | 'visitedAt'>) => VisitorLog;
+  updateVisitorLog: (id: string, patch: Partial<Omit<VisitorLog, 'id'>>) => void;
+  clearVisitorLogs: () => void;
+  updateDeliveryZone: (next: DeliveryZoneConfig) => void;
 }
 
 const StoreContext = createContext<StoreContextValue | null>(null);
@@ -311,6 +331,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [storeShifts, setStoreShifts] = useState<StoreShift[]>(() =>
     readStorage<StoreShift[]>(STORAGE_KEYS.storeShifts, [])
   );
+  const [visitorLogs, setVisitorLogs] = useState<VisitorLog[]>(() =>
+    readStorage<VisitorLog[]>(STORAGE_KEYS.visitorLogs, [])
+  );
+  const [deliveryZone, setDeliveryZone] = useState<DeliveryZoneConfig>(() =>
+    readStorage<DeliveryZoneConfig>(STORAGE_KEYS.deliveryZone, DEFAULT_DELIVERY_ZONE)
+  );
 
   useEffect(() => writeStorage(STORAGE_KEYS.auth, user), [user]);
   useEffect(() => writeStorage(STORAGE_KEYS.accounts, accounts), [accounts]);
@@ -322,6 +348,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => writeStorage(STORAGE_KEYS.cashSessions, cashSessions), [cashSessions]);
   useEffect(() => writeStorage(STORAGE_KEYS.cashLogs, cashLogs), [cashLogs]);
   useEffect(() => writeStorage(STORAGE_KEYS.storeShifts, storeShifts), [storeShifts]);
+  useEffect(() => writeStorage(STORAGE_KEYS.visitorLogs, visitorLogs), [visitorLogs]);
+  useEffect(() => writeStorage(STORAGE_KEYS.deliveryZone, deliveryZone), [deliveryZone]);
 
   useEffect(() => {
     const onStorage = (e: StorageEvent) => {
@@ -340,6 +368,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       if (e.key === STORAGE_KEYS.cashLogs) setCashLogs(readStorage(STORAGE_KEYS.cashLogs, []));
       if (e.key === STORAGE_KEYS.storeShifts)
         setStoreShifts(readStorage(STORAGE_KEYS.storeShifts, []));
+      if (e.key === STORAGE_KEYS.visitorLogs)
+        setVisitorLogs(readStorage(STORAGE_KEYS.visitorLogs, []));
+      if (e.key === STORAGE_KEYS.deliveryZone)
+        setDeliveryZone(readStorage(STORAGE_KEYS.deliveryZone, DEFAULT_DELIVERY_ZONE));
     };
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
@@ -1031,6 +1063,34 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     [getShiftSummary, storeShifts, user]
   );
 
+  const recordVisitorLog = useCallback((entry: Omit<VisitorLog, 'id' | 'visitedAt'>): VisitorLog => {
+    const next: VisitorLog = {
+      ...entry,
+      id: createId('vis'),
+      visitedAt: new Date().toISOString(),
+    };
+    setVisitorLogs((prev) => [next, ...prev].slice(0, 300));
+    return next;
+  }, []);
+
+  const updateVisitorLog = useCallback((id: string, patch: Partial<Omit<VisitorLog, 'id'>>) => {
+    setVisitorLogs((prev) => prev.map((v) => (v.id === id ? { ...v, ...patch } : v)));
+  }, []);
+
+  const clearVisitorLogs = useCallback(() => {
+    setVisitorLogs([]);
+  }, []);
+
+  const updateDeliveryZone = useCallback((next: DeliveryZoneConfig) => {
+    const cleaned: DeliveryZoneConfig = {
+      areaLabel: next.areaLabel.trim() || 'ঢাকা',
+      centerLat: Number.isFinite(next.centerLat) ? next.centerLat : DEFAULT_DELIVERY_ZONE.centerLat,
+      centerLng: Number.isFinite(next.centerLng) ? next.centerLng : DEFAULT_DELIVERY_ZONE.centerLng,
+      radiusKm: Math.max(0.5, Math.min(500, Number.isFinite(next.radiusKm) ? next.radiusKm : 15)),
+    };
+    setDeliveryZone(cleaned);
+  }, []);
+
   return (
     <StoreContext.Provider
       value={{
@@ -1074,6 +1134,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         getShiftSummary,
         openStoreShift,
         closeStoreShift,
+        visitorLogs,
+        deliveryZone,
+        recordVisitorLog,
+        updateVisitorLog,
+        clearVisitorLogs,
+        updateDeliveryZone,
       }}
     >
       {children}
