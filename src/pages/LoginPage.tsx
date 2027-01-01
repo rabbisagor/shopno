@@ -13,11 +13,10 @@ export function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
 
-  const getRedirectPath = (role: string) =>
-    role === 'super_admin' || role === 'cashier' ? '/dashboard' : '/';
+  const getRedirectPath = () => '/dashboard';
 
   if (user) {
-    return <Navigate to={getRedirectPath(user.role)} replace />;
+    return <Navigate to={getRedirectPath()} replace />;
   }
 
   const handleSubmit = (e: FormEvent) => {
@@ -25,10 +24,10 @@ export function LoginPage() {
     setError('');
     const matched = login(username, password);
     if (!matched) {
-      setError('ইউজারনেম বা পাসওয়ার্ড ভুল');
+      setError('ইউজারনেম / ফোন নাম্বার বা পাসওয়ার্ড ভুল');
       return;
     }
-    navigate(getRedirectPath(matched.role), { replace: true });
+    navigate(getRedirectPath(), { replace: true });
   };
 
   return (
@@ -63,7 +62,7 @@ export function LoginPage() {
                 htmlFor="login-username"
                 className="block text-sm font-medium text-neutral-700 mb-1.5"
               >
-                ইউজারনেম
+                ইউজারনেম বা ফোন নাম্বার
               </label>
               <input
                 id="login-username"
@@ -72,6 +71,7 @@ export function LoginPage() {
                 required
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
+                placeholder="ইউজারনেম বা ০১৭xxxxxxxx"
                 className="w-full px-3.5 py-2.5 text-sm rounded-lg border border-neutral-300 bg-white focus:outline-none focus:ring-2 focus:ring-[#DC0015]/15 focus:border-[#DC0015]"
               />
             </div>

@@ -1,9 +1,9 @@
 import { FormEvent, useMemo, useState } from 'react';
 import { Navigate } from 'react-router-dom';
-import { Eye, EyeOff, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
+import { Eye, EyeOff, MapPin, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import type { AccountRecord } from '../types';
-import { toBnNumber } from '../utils/bn';
+import { formatBnDateTime, toBnNumber } from '../utils/bn';
 import { AdminHeader } from '../components/AdminHeaderMenu';
 
 export function CustomersPage() {
@@ -17,6 +17,9 @@ export function CustomersPage() {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [phone, setPhone] = useState('');
+  const [whatsapp, setWhatsapp] = useState('');
+  const [email, setEmail] = useState('');
+  const [location, setLocation] = useState('');
   const [points, setPoints] = useState('0');
   const [error, setError] = useState('');
 
@@ -29,7 +32,10 @@ export function CustomersPage() {
           !q ||
           a.name.toLowerCase().includes(q) ||
           a.username.toLowerCase().includes(q) ||
-          (a.phone ?? '').toLowerCase().includes(q)
+          (a.phone ?? '').toLowerCase().includes(q) ||
+          (a.whatsapp ?? '').toLowerCase().includes(q) ||
+          (a.email ?? '').toLowerCase().includes(q) ||
+          (a.location ?? '').toLowerCase().includes(q)
       );
   }, [accounts, search]);
 
@@ -47,6 +53,9 @@ export function CustomersPage() {
     setUsername('');
     setPassword('');
     setPhone('');
+    setWhatsapp('');
+    setEmail('');
+    setLocation('');
     setPoints('0');
     setError('');
     setModalOpen(true);
@@ -58,6 +67,9 @@ export function CustomersPage() {
     setUsername(acc.username);
     setPassword(acc.password);
     setPhone(acc.phone ?? '');
+    setWhatsapp(acc.whatsapp ?? '');
+    setEmail(acc.email ?? '');
+    setLocation(acc.location ?? '');
     setPoints(String(acc.points));
     setError('');
     setModalOpen(true);
@@ -73,6 +85,9 @@ export function CustomersPage() {
         name,
         password,
         phone,
+        whatsapp,
+        email,
+        location,
         points: numPoints,
         role: 'customer',
       });
@@ -86,6 +101,9 @@ export function CustomersPage() {
         password,
         name,
         phone,
+        whatsapp,
+        email,
+        location,
         points: numPoints,
         role: 'customer',
       });
@@ -162,6 +180,43 @@ export function CustomersPage() {
                     <div className="flex items-center justify-between">
                       <span className="text-neutral-500">ফোন</span>
                       <span className="tabular-nums font-medium">{acc.phone}</span>
+                    </div>
+                  )}
+                  {acc.whatsapp && (
+                    <div className="flex items-center justify-between">
+                      <span className="text-neutral-500">হোয়াটসঅ্যাপ</span>
+                      <span className="tabular-nums font-medium">{acc.whatsapp}</span>
+                    </div>
+                  )}
+                  {acc.email && (
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-neutral-500 shrink-0">ইমেইল</span>
+                      <span className="font-medium truncate">{acc.email}</span>
+                    </div>
+                  )}
+                  {acc.location && (
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="text-neutral-500 shrink-0">ঠিকানা</span>
+                      <span className="font-medium text-right">{acc.location}</span>
+                    </div>
+                  )}
+                  {acc.lastLat !== undefined && acc.lastLng !== undefined && (
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-neutral-500 shrink-0">GPS লোকেশন</span>
+                      <a
+                        href={`https://www.google.com/maps?q=${acc.lastLat},${acc.lastLng}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 text-emerald-700 hover:underline font-medium tabular-nums"
+                        title={
+                          acc.locationUpdatedAt ? formatBnDateTime(acc.locationUpdatedAt) : undefined
+                        }
+                      >
+                        <MapPin className="w-3 h-3" />
+                        <span>
+                          {acc.lastLat.toFixed(4)}, {acc.lastLng.toFixed(4)}
+                        </span>
+                      </a>
                     </div>
                   )}
                   <div className="flex items-center justify-between gap-2">
@@ -264,9 +319,30 @@ export function CustomersPage() {
                 <div>
                   <label className="block text-xs text-neutral-600 mb-1">ফোন</label>
                   <input
+                    type="tel"
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
                     className="w-full px-3 py-2 rounded-lg border border-neutral-300 tabular-nums focus:outline-none focus:border-[#DC0015]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-neutral-600 mb-1">হোয়াটসঅ্যাপ</label>
+                  <input
+                    type="tel"
+                    value={whatsapp}
+                    onChange={(e) => setWhatsapp(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-neutral-300 tabular-nums focus:outline-none focus:border-[#DC0015]"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs text-neutral-600 mb-1">ইমেইল</label>
+                  <input
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-neutral-300 focus:outline-none focus:border-[#DC0015]"
                   />
                 </div>
                 <div>
@@ -279,6 +355,14 @@ export function CustomersPage() {
                     className="w-full px-3 py-2 rounded-lg border border-neutral-300 tabular-nums focus:outline-none focus:border-[#DC0015]"
                   />
                 </div>
+              </div>
+              <div>
+                <label className="block text-xs text-neutral-600 mb-1">লোকেশন / ঠিকানা</label>
+                <input
+                  value={location}
+                  onChange={(e) => setLocation(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-neutral-300 focus:outline-none focus:border-[#DC0015]"
+                />
               </div>
               {error && <p className="text-xs text-[#DC0015]">{error}</p>}
               <div className="flex gap-2.5 pt-2">

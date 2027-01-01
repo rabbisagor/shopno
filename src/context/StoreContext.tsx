@@ -63,6 +63,27 @@ function createId(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 }
 
+const BN_DIGIT_MAP: Record<string, string> = {
+  '০': '0',
+  '১': '1',
+  '২': '2',
+  '৩': '3',
+  '৪': '4',
+  '৫': '5',
+  '৬': '6',
+  '৭': '7',
+  '৮': '8',
+  '৯': '9',
+};
+
+export function normalizePhone(raw?: string): string {
+  if (!raw) return '';
+  const ascii = raw.replace(/[০-৯]/g, (d) => BN_DIGIT_MAP[d] ?? d);
+  const digits = ascii.replace(/\D/g, '');
+  if (digits.startsWith('880') && digits.length >= 13) return `0${digits.slice(3)}`;
+  return digits;
+}
+
 export interface SessionShiftStats {
   totalSales: number;
   cashSales: number;
@@ -382,11 +403,17 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const login = useCallback(
-    (username: string, password: string): AuthUser | null => {
-      const cleanUser = username.trim().toLowerCase();
-      const matched = accounts.find(
-        (a) => a.username.toLowerCase() === cleanUser && a.password === password
-      );
+    (identifier: string, password: string): AuthUser | null => {
+      const cleanId = identifier.trim().toLowerCase();
+      const normPhone = normalizePhone(identifier);
+      const matched = accounts.find((a) => {
+        if (a.password !== password) return false;
+        if (a.username.toLowerCase() === cleanId) return true;
+        if (normPhone && normPhone.length >= 6 && normalizePhone(a.phone) === normPhone) {
+          return true;
+        }
+        return false;
+      });
       if (!matched) return null;
       const authUser: AuthUser = {
         username: matched.username,
@@ -406,17 +433,29 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const addAccount = useCallback(
     (input: AccountRecord): { ok: boolean; error?: string } => {
       const uname = input.username.trim().toLowerCase();
+      const cleanPhone = input.phone?.trim() || undefined;
+      const normPhone = normalizePhone(cleanPhone);
       if (!uname) return { ok: false, error: 'ইউজারনেম দিন' };
       if (!input.password) return { ok: false, error: 'পাসওয়ার্ড দিন' };
       if (accounts.some((a) => a.username.toLowerCase() === uname)) {
         return { ok: false, error: 'এই ইউজারনেম আগেই আছে' };
+      }
+      if (
+        normPhone &&
+        normPhone.length >= 6 &&
+        accounts.some((a) => normalizePhone(a.phone) === normPhone)
+      ) {
+        return { ok: false, error: 'এই ফোন নাম্বার দিয়ে আগেই অ্যাকাউন্ট আছে' };
       }
       setAccounts((prev) => [
         {
           ...input,
           username: uname,
           name: input.name.trim() || uname,
-          phone: input.phone?.trim() || undefined,
+          phone: cleanPhone,
+          whatsapp: input.whatsapp?.trim() || undefined,
+          email: input.email?.trim() || undefined,
+          location: input.location?.trim() || undefined,
           points: Math.max(0, Math.floor(input.points || 0)),
         },
         ...prev,
@@ -439,6 +478,21 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       ) {
         return { ok: false, error: 'এই ইউজারনেম আগেই ব্যবহৃত হচ্ছে' };
       }
+      const nextPhone =
+        patch.phone !== undefined ? patch.phone?.trim() || undefined : undefined;
+      const normPhone = normalizePhone(nextPhone);
+      if (
+        patch.phone !== undefined &&
+        normPhone &&
+        normPhone.length >= 6 &&
+        accounts.some(
+          (a) =>
+            a.username.toLowerCase() !== originalUsername.toLowerCase() &&
+            normalizePhone(a.phone) === normPhone
+        )
+      ) {
+        return { ok: false, error: 'এই ফোন নাম্বার আগেই ব্যবহৃত হচ্ছে' };
+      }
       setAccounts((prev) =>
         prev.map((a) =>
           a.username.toLowerCase() === originalUsername.toLowerCase()
@@ -447,7 +501,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
                 ...patch,
                 username: nextUname,
                 name: (patch.name ?? a.name).trim() || nextUname,
-                phone: (patch.phone ?? a.phone)?.trim() || undefined,
+                phone: patch.phone !== undefined ? nextPhone : a.phone,
+                whatsapp:
+                  patch.whatsapp !== undefined ? patch.whatsapp?.trim() || undefined : a.whatsapp,
+                email: patch.email !== undefined ? patch.email?.trim() || undefined : a.email,
+                location:
+                  patch.location !== undefined ? patch.location?.trim() || undefined : a.location,
                 points:
                   patch.points !== undefined
                     ? Math.max(0, Math.floor(patch.points))
@@ -589,10 +648,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       const change = Math.max(0, paid - total);
       const pointsEarned = member ? Math.floor(total) : 0;
 
+      const memberPointsAfter = member
+        ? Math.max(0, member.points - pointsRedeemed + pointsEarned)
+        : undefined;
+
       const sale: PosSale = {
         id: createId('inv'),
         invoiceNo: String(2001 + sales.length),
         cashierUsername: user?.username ?? 'rabbi',
+        cashierName: user?.name ?? user?.username ?? 'ক্যাশিয়ার',
         items: input.items,
         subtotal,
         discount,
@@ -600,6 +664,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         discountInputValue: input.discountInputValue,
         memberUsername: member?.username,
         memberName: member?.name,
+        memberPhone: member?.phone,
+        memberPointsAfter,
         pointsEarned: member ? pointsEarned : undefined,
         pointsRedeemed: pointsRedeemed > 0 ? pointsRedeemed : undefined,
         pointsDiscount: pointsDiscount > 0 ? pointsDiscount : undefined,
@@ -629,7 +695,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
       return sale;
     },
-    [accounts, sales.length, user?.username]
+    [accounts, sales.length, user?.name, user?.username]
   );
 
   const refundPosSale = useCallback(

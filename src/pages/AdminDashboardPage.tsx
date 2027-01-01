@@ -17,6 +17,7 @@ import { useStore } from '../context/StoreContext';
 import { toBnNumber } from '../utils/bn';
 import { AdminHeader } from '../components/AdminHeaderMenu';
 import { CloseCounterModal, OpenCounterModal } from '../components/CashCounterModals';
+import { CustomerDashboardView } from '../components/CustomerDashboardView';
 
 interface DashboardCardItem {
   to: string;
@@ -34,6 +35,9 @@ export function AdminDashboardPage() {
   const [closeModal, setCloseModal] = useState(false);
 
   if (!user) return <Navigate to="/login" replace />;
+  if (user.role === 'customer') {
+    return <CustomerDashboardView />;
+  }
   if (user.role !== 'super_admin' && user.role !== 'cashier') {
     return <Navigate to="/" replace />;
   }

@@ -7,10 +7,12 @@ import {
   Receipt,
   RotateCcw,
   ScanBarcode,
+  Search,
   Trash2,
+  UserPlus,
   X,
 } from 'lucide-react';
-import { POINTS_PER_TAKA_REDEEM, useStore } from '../context/StoreContext';
+import { normalizePhone, POINTS_PER_TAKA_REDEEM, useStore } from '../context/StoreContext';
 import type { DiscountType, PaymentMethod, PosSale, Product } from '../types';
 import {
   formatBnDateTime,
@@ -22,6 +24,7 @@ import { BrandLogo } from '../components/BrandLogo';
 import { AdminDrawerTrigger } from '../components/AdminHeaderMenu';
 import { ReceiptModal } from '../components/ReceiptModal';
 import { CloseCounterModal, OpenCounterModal } from '../components/CashCounterModals';
+import { AddMemberModal } from '../components/AddMemberModal';
 
 interface BillLine {
   product: Product;
@@ -51,6 +54,9 @@ export function PosPage() {
   const [discountType, setDiscountType] = useState<DiscountType>('amount');
   const [discountInput, setDiscountInput] = useState('');
   const [memberUsername, setMemberUsername] = useState('');
+  const [memberSearch, setMemberSearch] = useState('');
+  const [memberDropdownOpen, setMemberDropdownOpen] = useState(false);
+  const [addMemberOpen, setAddMemberOpen] = useState(false);
   const [redeemInput, setRedeemInput] = useState('');
   const [paidInput, setPaidInput] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash');
@@ -64,15 +70,39 @@ export function PosPage() {
   const needsCounterOpen = user?.role === 'cashier' && !activeSession;
 
   useEffect(() => {
-    if (tab === 'billing' && !receiptSale && !refundTarget && !needsCounterOpen && !closeCounterOpen) {
+    if (
+      tab === 'billing' &&
+      !receiptSale &&
+      !refundTarget &&
+      !needsCounterOpen &&
+      !closeCounterOpen &&
+      !addMemberOpen
+    ) {
       barcodeRef.current?.focus();
     }
-  }, [tab, receiptSale, refundTarget, needsCounterOpen, closeCounterOpen]);
+  }, [tab, receiptSale, refundTarget, needsCounterOpen, closeCounterOpen, addMemberOpen]);
 
   const customerMembers = useMemo(
     () => accounts.filter((a) => a.role === 'customer'),
     [accounts]
   );
+
+  const filteredMembers = useMemo(() => {
+    const q = memberSearch.trim().toLowerCase();
+    const qPhone = normalizePhone(memberSearch);
+    if (!q) return customerMembers.slice(0, 8);
+    return customerMembers
+      .filter((m) => {
+        if (m.name.toLowerCase().includes(q)) return true;
+        if (m.username.toLowerCase().includes(q)) return true;
+        if ((m.email ?? '').toLowerCase().includes(q)) return true;
+        if ((m.phone ?? '').toLowerCase().includes(q)) return true;
+        if ((m.whatsapp ?? '').toLowerCase().includes(q)) return true;
+        if (qPhone && normalizePhone(m.phone).includes(qPhone)) return true;
+        return false;
+      })
+      .slice(0, 8);
+  }, [customerMembers, memberSearch]);
 
   const selectedMember = useMemo(
     () =>
@@ -219,6 +249,8 @@ export function PosPage() {
     setDiscountType('amount');
     setRedeemInput('');
     setMemberUsername('');
+    setMemberSearch('');
+    setMemberDropdownOpen(false);
     setPaidInput('');
     setPaymentMethod('cash');
     setScanMessage(null);
@@ -458,24 +490,111 @@ export function PosPage() {
             {/* Right: Summary & Checkout */}
             <div className="lg:col-span-5 bg-white border border-neutral-200 rounded-xl p-4 sm:p-5 space-y-4">
               <div className="space-y-2">
-                <label className="block text-xs font-medium text-neutral-600">
-                  মেম্বারশিপ (১০০০ পয়েন্ট = ৳১)
-                </label>
-                <select
-                  value={memberUsername}
-                  onChange={(e) => {
-                    setMemberUsername(e.target.value);
-                    setRedeemInput('');
-                  }}
-                  className="w-full px-3 py-2 text-sm rounded-lg border border-neutral-300 bg-white focus:outline-none focus:border-[#DC0015]"
-                >
-                  <option value="">সাধারণ ক্রেতা</option>
-                  {customerMembers.map((m) => (
-                    <option key={m.username} value={m.username}>
-                      {m.name} ({toBnNumber(m.points)} পয়েন্ট)
-                    </option>
-                  ))}
-                </select>
+                <div className="flex items-center justify-between gap-2">
+                  <label className="block text-xs font-medium text-neutral-600">
+                    মেম্বারশিপ (১০০০ পয়েন্ট = ৳১)
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setAddMemberOpen(true)}
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-[#DC0015] hover:text-[#B80012] cursor-pointer whitespace-nowrap"
+                  >
+                    <UserPlus className="w-3.5 h-3.5" />
+                    <span>নতুন মেম্বার</span>
+                  </button>
+                </div>
+
+                {selectedMember ? (
+                  <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#FEF2F2] border border-[#DC0015]/25 text-sm">
+                    <div className="min-w-0">
+                      <div className="font-semibold text-neutral-900 truncate">
+                        {selectedMember.name}
+                      </div>
+                      <div className="text-xs text-neutral-600 tabular-nums truncate">
+                        {selectedMember.phone ? `${selectedMember.phone} · ` : ''}
+                        {toBnNumber(selectedMember.points)} পয়েন্ট
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMemberUsername('');
+                        setMemberSearch('');
+                        setRedeemInput('');
+                      }}
+                      aria-label="মেম্বার বাদ দিন"
+                      className="p-1 rounded-md text-neutral-500 hover:text-[#DC0015] hover:bg-white cursor-pointer shrink-0"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                ) : (
+                  <div className="relative">
+                    <Search className="w-4 h-4 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="search"
+                      value={memberSearch}
+                      onFocus={() => setMemberDropdownOpen(true)}
+                      onBlur={() => {
+                        window.setTimeout(() => setMemberDropdownOpen(false), 150);
+                      }}
+                      onChange={(e) => {
+                        setMemberSearch(e.target.value);
+                        setMemberDropdownOpen(true);
+                      }}
+                      placeholder="নাম, ফোন বা ইউজারনেম দিয়ে খুঁজুন..."
+                      className="w-full pl-9 pr-3 py-2 text-sm rounded-lg border border-neutral-300 bg-white focus:outline-none focus:ring-2 focus:ring-[#DC0015]/15 focus:border-[#DC0015]"
+                    />
+                    {memberDropdownOpen && (
+                      <div className="absolute z-20 inset-x-0 top-full mt-1 bg-white border border-neutral-200 rounded-xl shadow-lg max-h-56 overflow-y-auto divide-y divide-neutral-100">
+                        {filteredMembers.length === 0 ? (
+                          <div className="p-3 text-center space-y-2">
+                            <p className="text-xs text-neutral-500">কোনো মেম্বার পাওয়া যায়নি</p>
+                            <button
+                              type="button"
+                              onMouseDown={(e) => {
+                                e.preventDefault();
+                                setMemberDropdownOpen(false);
+                                setAddMemberOpen(true);
+                              }}
+                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#DC0015] text-white text-xs font-medium cursor-pointer"
+                            >
+                              <UserPlus className="w-3.5 h-3.5" />
+                              <span>নতুন মেম্বার যোগ করুন</span>
+                            </button>
+                          </div>
+                        ) : (
+                          filteredMembers.map((m) => (
+                            <button
+                              key={m.username}
+                              type="button"
+                              onMouseDown={(e) => {
+                                e.preventDefault();
+                                setMemberUsername(m.username);
+                                setMemberSearch('');
+                                setMemberDropdownOpen(false);
+                                setRedeemInput('');
+                              }}
+                              className="w-full px-3 py-2 text-left hover:bg-neutral-50 flex items-center justify-between gap-2 cursor-pointer"
+                            >
+                              <div className="min-w-0">
+                                <div className="text-sm font-medium text-neutral-900 truncate">
+                                  {m.name}
+                                </div>
+                                <div className="text-xs text-neutral-500 tabular-nums truncate">
+                                  {m.phone ? `${m.phone} · ` : ''}@{m.username}
+                                </div>
+                              </div>
+                              <span className="text-xs font-semibold text-[#DC0015] tabular-nums shrink-0">
+                                {toBnNumber(m.points)} পয়েন্ট
+                              </span>
+                            </button>
+                          ))
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {selectedMember && maxRedeemable >= POINTS_PER_TAKA_REDEEM && (
                   <input
@@ -709,6 +828,18 @@ export function PosPage() {
       )}
 
       <ReceiptModal sale={receiptSale} onClose={() => setReceiptSale(null)} />
+      <AddMemberModal
+        open={addMemberOpen}
+        onClose={() => setAddMemberOpen(false)}
+        onCreated={(uname) => {
+          setMemberUsername(uname);
+          setMemberSearch('');
+          setMemberDropdownOpen(false);
+          setRedeemInput('');
+          setAddMemberOpen(false);
+          setScanMessage({ type: 'ok', text: 'নতুন মেম্বার যোগ ও সিলেক্ট করা হয়েছে' });
+        }}
+      />
       <OpenCounterModal
         open={needsCounterOpen && !closeCounterOpen}
         onOpened={() => barcodeRef.current?.focus()}

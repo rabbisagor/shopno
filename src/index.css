@@ -500,15 +500,18 @@
   }
   .receipt-print-area {
     position: fixed;
-    inset: 0;
+    top: 0;
+    left: 50%;
+    transform: translateX(-50%);
     width: 100%;
-    max-width: 100% !important;
+    max-width: 360px !important;
     max-height: none !important;
     overflow: visible !important;
     border: none !important;
+    border-radius: 0 !important;
     box-shadow: none !important;
     background: #ffffff !important;
-    padding: 16px !important;
+    padding: 0 !important;
   }
   .no-print {
     display: none !important;

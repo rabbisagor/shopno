@@ -13,6 +13,12 @@ export interface AccountRecord {
   role: UserRole;
   points: number;
   phone?: string;
+  whatsapp?: string;
+  email?: string;
+  location?: string;
+  lastLat?: number;
+  lastLng?: number;
+  locationUpdatedAt?: string;
 }
 
 export interface Product {
@@ -44,6 +50,7 @@ export interface PosSale {
   id: string;
   invoiceNo: string;
   cashierUsername: string;
+  cashierName?: string;
   items: SaleItem[];
   subtotal: number;
   discount: number;
@@ -51,6 +58,8 @@ export interface PosSale {
   discountInputValue: number;
   memberUsername?: string;
   memberName?: string;
+  memberPhone?: string;
+  memberPointsAfter?: number;
   pointsEarned?: number;
   pointsRedeemed?: number;
   pointsDiscount?: number;
