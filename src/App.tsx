@@ -3,6 +3,7 @@ import { StoreProvider } from './context/StoreContext';
 import { ShopPage } from './pages/ShopPage';
 import { LoginPage } from './pages/LoginPage';
 import { AdminDashboardPage } from './pages/AdminDashboardPage';
+import { SalesReportPage } from './pages/SalesReportPage';
 import { PosPage } from './pages/PosPage';
 import { StockPage } from './pages/StockPage';
 import { CustomersPage } from './pages/CustomersPage';
@@ -17,7 +18,9 @@ export default function App() {
         <Routes>
           <Route path="/" element={<ShopPage />} />
           <Route path="/login" element={<LoginPage />} />
-          <Route path="/admin" element={<AdminDashboardPage />} />
+          <Route path="/dashboard" element={<AdminDashboardPage />} />
+          <Route path="/admin" element={<Navigate to="/dashboard" replace />} />
+          <Route path="/sales-report" element={<SalesReportPage />} />
           <Route path="/pos" element={<PosPage />} />
           <Route path="/stock" element={<StockPage />} />
           <Route path="/customers" element={<CustomersPage />} />

@@ -217,7 +217,7 @@ export function PosPage() {
       <header className="fixed top-0 inset-x-0 z-30 bg-white border-b border-neutral-200">
         <div className="max-w-6xl mx-auto h-14 sm:h-16 px-4 sm:px-6 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            <Link to={user.role === 'super_admin' ? '/admin' : '/pos'} className="shrink-0">
+            <Link to={user.role === 'super_admin' ? '/dashboard' : '/pos'} className="shrink-0">
               <BrandLogo size="sm" />
             </Link>
             <h1 className="text-base sm:text-lg font-bold text-neutral-900 truncate">POS</h1>

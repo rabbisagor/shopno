@@ -14,7 +14,7 @@ export function LoginPage() {
   const [error, setError] = useState('');
 
   const getRedirectPath = (role: string) =>
-    role === 'super_admin' ? '/admin' : role === 'cashier' ? '/pos' : '/';
+    role === 'super_admin' ? '/dashboard' : role === 'cashier' ? '/pos' : '/';
 
   if (user) {
     return <Navigate to={getRedirectPath(user.role)} replace />;

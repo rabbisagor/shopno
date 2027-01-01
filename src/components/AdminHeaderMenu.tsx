@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
+  BarChart3,
   Boxes,
   Calculator,
   LayoutDashboard,
@@ -25,7 +26,8 @@ interface NavItem {
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { to: '/admin', label: 'সামারি', icon: LayoutDashboard, adminOnly: true },
+  { to: '/sales-report', label: 'সেলস রিপোর্ট', icon: BarChart3, adminOnly: true },
+  { to: '/dashboard', label: 'ড্যাশবোর্ড', icon: LayoutDashboard, adminOnly: true },
   { to: '/pos', label: 'পিওএস', icon: Calculator },
   { to: '/stock', label: 'স্টক', icon: Boxes },
   { to: '/customers', label: 'কাস্টমার', icon: Users, adminOnly: true },
@@ -178,7 +180,7 @@ export function AdminHeader({ title }: { title: string }) {
     <header className="fixed top-0 inset-x-0 z-30 h-16 bg-white border-b border-neutral-200">
       <div className="max-w-6xl mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 min-w-0">
-          <Link to="/admin" className="shrink-0">
+          <Link to="/dashboard" className="shrink-0">
             <BrandLogo size="sm" />
           </Link>
           <h1 className="text-base sm:text-lg font-bold text-neutral-900 truncate">{title}</h1>
