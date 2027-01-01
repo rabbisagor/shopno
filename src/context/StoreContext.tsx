@@ -24,7 +24,7 @@ const STORAGE_KEYS = {
   products: 'shopno_v3_products',
   categories: 'shopno_v3_categories',
   sales: 'shopno_v3_sales',
-  seeded: 'shopno_v3_seeded',
+  seeded: 'shopno_v4_catalog_seeded',
 };
 
 function readStorage<T>(key: string, fallback: T): T {

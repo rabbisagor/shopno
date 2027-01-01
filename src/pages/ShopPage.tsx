@@ -166,11 +166,11 @@ export function ShopPage() {
                 onClick={() => setActiveProduct(product)}
                 className="group text-left bg-white border border-neutral-200 rounded-xl overflow-hidden flex flex-col hover:border-neutral-300 transition-colors cursor-pointer"
               >
-                <div className="aspect-[4/3] w-full overflow-hidden bg-neutral-100">
+                <div className="aspect-square sm:aspect-[4/3] w-full overflow-hidden bg-white p-3 sm:p-4 border-b border-neutral-100 flex items-center justify-center">
                   <ProductThumb
                     src={product.image}
                     alt={product.name}
-                    className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-200"
+                    className="w-full h-full object-contain group-hover:scale-[1.04] transition-transform duration-200"
                   />
                 </div>
                 <div className="p-3 sm:p-4 flex-1 flex flex-col justify-between gap-2">
@@ -215,11 +215,11 @@ export function ShopPage() {
             className="w-full max-w-md bg-white rounded-2xl border border-neutral-200 overflow-hidden max-h-[90dvh] flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="relative aspect-[4/3] w-full bg-neutral-100 shrink-0">
+            <div className="relative aspect-[4/3] w-full bg-white p-5 border-b border-neutral-100 shrink-0 flex items-center justify-center">
               <ProductThumb
                 src={activeProduct.image}
                 alt={activeProduct.name}
-                className="w-full h-full object-cover"
+                className="w-full h-full object-contain"
               />
               <button
                 type="button"

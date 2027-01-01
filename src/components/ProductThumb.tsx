@@ -28,7 +28,7 @@ export function ProductThumb({
       alt={alt}
       referrerPolicy="no-referrer"
       onError={() => setFailedSrc(src)}
-      className={`${className} object-cover bg-neutral-100 shrink-0`}
+      className={`${className} object-contain bg-white shrink-0`}
     />
   );
 }

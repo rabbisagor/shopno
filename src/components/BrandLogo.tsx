@@ -1,4 +1,4 @@
-export const LOGO_SRC = '/src/assets/images/shwapno_logo_1798796006937.jpg';
+export const LOGO_SRC = '/assets/aistudio/unnamed_247a979a.png';
 
 export function BrandLogo({ size = 'md' }: { size?: 'sm' | 'md' | 'lg' }) {
   const sizeClass =
@@ -15,8 +15,7 @@ export function BrandLogo({ size = 'md' }: { size?: 'sm' | 'md' | 'lg' }) {
       <img
         src={LOGO_SRC}
         alt="স্বপ্ন সুপার শপ"
-        referrerPolicy="no-referrer"
-        className="w-full h-full object-cover scale-[1.55]"
+        className="w-full h-full object-cover"
       />
     </div>
   );
