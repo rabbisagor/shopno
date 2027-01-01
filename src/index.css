@@ -244,6 +244,65 @@
   animation: heroProgressFill 5500ms linear both;
 }
 
+/* 120fps GPU-composited Header BrandLogo motion graphics */
+@keyframes logoTileFloat {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
+  }
+  25% {
+    transform: translate3d(0, -1px, 0) scale(1.035) rotate(-1.5deg);
+  }
+  50% {
+    transform: translate3d(0, -1.5px, 0) scale(1.045) rotate(0deg);
+  }
+  75% {
+    transform: translate3d(0, -0.5px, 0) scale(1.02) rotate(1.5deg);
+  }
+}
+
+@keyframes logoSheenSweep {
+  0% {
+    transform: translate3d(-150%, 0, 0) skewX(-24deg);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.48;
+  }
+  50% {
+    opacity: 0.25;
+  }
+  75%,
+  100% {
+    transform: translate3d(220%, 0, 0) skewX(-24deg);
+    opacity: 0;
+  }
+}
+
+@keyframes logoHaloPulse {
+  0% {
+    transform: translate3d(0, 0, 0) scale(0.95);
+    opacity: 0.48;
+  }
+  65%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1.38);
+    opacity: 0;
+  }
+}
+
+.anim-logo-tile {
+  animation: logoTileFloat 4.2s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+
+.anim-logo-sheen {
+  animation: logoSheenSweep 3.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.anim-logo-halo {
+  animation: logoHaloPulse 2.8s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .anim-hero-title,
   .anim-hero-badge,
@@ -257,7 +316,10 @@
   .anim-hero-ring,
   .anim-hero-ring-rev,
   .anim-hero-kinetic-line,
-  .anim-hero-progress {
+  .anim-hero-progress,
+  .anim-logo-tile,
+  .anim-logo-sheen,
+  .anim-logo-halo {
     animation: none !important;
   }
 }
