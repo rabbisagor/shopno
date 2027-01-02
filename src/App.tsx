@@ -3,6 +3,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { StoreProvider } from './context/StoreContext';
 import { ShopPage } from './pages/ShopPage';
 import { LoginPage } from './pages/LoginPage';
+import { AdminLoginPage } from './pages/AdminLoginPage';
 import { AdminDashboardPage } from './pages/AdminDashboardPage';
 import { SalesReportPage } from './pages/SalesReportPage';
 import { PosPage } from './pages/PosPage';
@@ -26,7 +27,7 @@ export default function App() {
             <Route path="/" element={<ShopPage />} />
             <Route path="/login" element={<LoginPage />} />
             <Route path="/dashboard" element={<AdminDashboardPage />} />
-            <Route path="/admin" element={<Navigate to="/dashboard" replace />} />
+            <Route path="/admin" element={<AdminLoginPage />} />
             <Route path="/sales-report" element={<SalesReportPage />} />
             <Route path="/shifts" element={<ShiftsPage />} />
             <Route path="/pos" element={<PosPage />} />
