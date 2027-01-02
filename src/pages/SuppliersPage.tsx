@@ -1,9 +1,10 @@
 import { FormEvent, useMemo, useState } from 'react';
 import { Navigate } from 'react-router-dom';
-import { MapPin, Pencil, Phone, Plus, Search, Trash2, X } from 'lucide-react';
+import { MapPin, Pencil, Phone, Plus, Printer, Search, Trash2, X } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import type { Supplier } from '../types';
 import { formatTaka, toBnNumber } from '../utils/bn';
+import { printSuppliersReport } from '../utils/printReport';
 import { AdminHeader } from '../components/AdminHeaderMenu';
 
 export function SuppliersPage() {
@@ -117,6 +118,21 @@ export function SuppliersPage() {
           </div>
           <button
             type="button"
+            onClick={() =>
+              void printSuppliersReport(filtered, {
+                title: search.trim()
+                  ? `ফিল্টারকৃত সরবরাহকারীর তালিকা (${search.trim()})`
+                  : 'সকল সরবরাহকারীর তালিকা',
+              })
+            }
+            disabled={filtered.length === 0}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-neutral-300 bg-white hover:bg-neutral-50 text-neutral-800 text-sm font-medium whitespace-nowrap cursor-pointer disabled:opacity-50"
+          >
+            <Printer className="w-4 h-4" />
+            <span>{search.trim() ? `প্রিন্ট (${toBnNumber(filtered.length)})` : 'সব প্রিন্ট'}</span>
+          </button>
+          <button
+            type="button"
             onClick={openAdd}
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#DC0015] hover:bg-[#B80012] text-white text-sm font-medium whitespace-nowrap cursor-pointer"
           >
@@ -165,6 +181,15 @@ export function SuppliersPage() {
               </div>
 
               <div className="flex items-center justify-end gap-1.5 pt-2 border-t border-neutral-100">
+                <button
+                  type="button"
+                  onClick={() => void printSuppliersReport([s], { single: true })}
+                  aria-label="প্রিন্ট"
+                  title="প্রিন্ট করুন"
+                  className="p-2 rounded-lg border border-neutral-200 text-neutral-600 hover:text-neutral-900 hover:bg-neutral-50 cursor-pointer"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                </button>
                 <button
                   type="button"
                   onClick={() => openEdit(s)}

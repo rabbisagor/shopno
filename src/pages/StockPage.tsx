@@ -1,9 +1,11 @@
 import { ChangeEvent, FormEvent, useEffect, useMemo, useState } from 'react';
 import { Navigate } from 'react-router-dom';
 import {
+  Loader2,
   Minus,
   Pencil,
   Plus,
+  Printer,
   Search,
   Trash2,
   Upload,
@@ -12,6 +14,7 @@ import {
 import { useStore } from '../context/StoreContext';
 import type { Product } from '../types';
 import { compressImageFile, formatTaka, toBnNumber } from '../utils/bn';
+import { printProductsReport } from '../utils/printReport';
 import { AdminHeader } from '../components/AdminHeaderMenu';
 import { ProductThumb } from '../components/ProductThumb';
 
@@ -82,6 +85,11 @@ export function StockPage() {
   const [formImage, setFormImage] = useState('');
   const [formExpiry, setFormExpiry] = useState('');
   const [formError, setFormError] = useState('');
+
+  const [printModalOpen, setPrintModalOpen] = useState(false);
+  const [printScope, setPrintScope] = useState<'all' | 'filtered'>('all');
+  const [printWithImages, setPrintWithImages] = useState(true);
+  const [printing, setPrinting] = useState(false);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -204,6 +212,32 @@ export function StockPage() {
     setModalOpen(false);
   };
 
+  const handlePrintProducts = async () => {
+    const targetList = printScope === 'filtered' ? filtered : products;
+    if (targetList.length === 0) return;
+    setPrinting(true);
+    try {
+      const subtitleParts: string[] = [];
+      if (printScope === 'filtered') {
+        if (catFilter !== 'all') subtitleParts.push(`ক্যাটাগরি: ${catFilter}`);
+        if (onlyLowStock) subtitleParts.push('শুধু কম স্টক');
+        if (onlyExpiring) subtitleParts.push('শুধু এক্সপায়ারি সতর্কতা');
+        if (search.trim()) subtitleParts.push(`সার্চ: ${search.trim()}`);
+      }
+      await printProductsReport(targetList, {
+        title:
+          printScope === 'all'
+            ? 'সকল পণ্যের স্টক ও এক্সপায়ারি তালিকা'
+            : 'ফিল্টারকৃত পণ্যের স্টক ও এক্সপায়ারি তালিকা',
+        subtitle: subtitleParts.join(' · ') || 'পণ্যের ছবি, বিবরণ, দাম, স্টক ও মেয়াদ',
+        includeImages: printWithImages,
+      });
+      setPrintModalOpen(false);
+    } finally {
+      setPrinting(false);
+    }
+  };
+
   return (
     <div className="min-h-screen flex flex-col bg-neutral-50 text-neutral-900 pt-16">
       <AdminHeader title="স্টক" />
@@ -288,6 +322,18 @@ export function StockPage() {
             }`}
           >
             এক্সপায়ারি ({toBnNumber(stats.expiringCount)})
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setPrintScope(filtered.length !== products.length ? 'filtered' : 'all');
+              setPrintModalOpen(true);
+            }}
+            disabled={products.length === 0}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-neutral-300 bg-white hover:bg-neutral-50 text-neutral-800 text-sm font-medium whitespace-nowrap cursor-pointer disabled:opacity-50"
+          >
+            <Printer className="w-4 h-4" />
+            <span>পিডিএফ / প্রিন্ট</span>
           </button>
           {isAdmin && (
             <button
@@ -646,6 +692,99 @@ export function StockPage() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+      {/* Print / PDF Export Modal */}
+      {printModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          onClick={() => !printing && setPrintModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-sm bg-white rounded-2xl border border-neutral-200 overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-5 py-4 border-b border-neutral-200">
+              <h2 className="text-base font-bold text-neutral-900">
+                পিডিএফ ডাউনলোড / প্রিন্ট
+              </h2>
+              <button
+                type="button"
+                disabled={printing}
+                onClick={() => setPrintModalOpen(false)}
+                aria-label="বন্ধ করুন"
+                className="p-1 text-neutral-500 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4 text-sm">
+              <div className="space-y-2">
+                <div className="text-xs font-medium text-neutral-600">কোন তালিকা প্রিন্ট করবেন?</div>
+                <label className="flex items-center gap-2.5 p-2.5 rounded-lg border border-neutral-200 cursor-pointer hover:bg-neutral-50">
+                  <input
+                    type="radio"
+                    name="stock-print-scope"
+                    checked={printScope === 'all'}
+                    onChange={() => setPrintScope('all')}
+                    className="accent-[#DC0015]"
+                  />
+                  <span className="flex-1">সব পণ্য ({toBnNumber(products.length)}টি)</span>
+                </label>
+                {filtered.length !== products.length && (
+                  <label className="flex items-center gap-2.5 p-2.5 rounded-lg border border-neutral-200 cursor-pointer hover:bg-neutral-50">
+                    <input
+                      type="radio"
+                      name="stock-print-scope"
+                      checked={printScope === 'filtered'}
+                      onChange={() => setPrintScope('filtered')}
+                      className="accent-[#DC0015]"
+                    />
+                    <span className="flex-1">ফিল্টারকৃত পণ্য ({toBnNumber(filtered.length)}টি)</span>
+                  </label>
+                )}
+              </div>
+
+              <label className="flex items-center gap-2.5 p-2.5 rounded-lg border border-neutral-200 cursor-pointer hover:bg-neutral-50">
+                <input
+                  type="checkbox"
+                  checked={printWithImages}
+                  onChange={(e) => setPrintWithImages(e.target.checked)}
+                  className="w-4 h-4 accent-[#DC0015]"
+                />
+                <span>পণ্যের ছবিসহ</span>
+              </label>
+
+              <p className="text-xs text-neutral-500">
+                প্রিন্ট ডায়ালগ খুললে &ldquo;Save as PDF&rdquo; বেছে নিয়ে পিডিএফ হিসেবে সংরক্ষণ করতে পারবেন।
+              </p>
+
+              <div className="flex gap-2.5 pt-1">
+                <button
+                  type="button"
+                  disabled={printing || (printScope === 'filtered' ? filtered.length === 0 : products.length === 0)}
+                  onClick={() => void handlePrintProducts()}
+                  className="flex-1 py-2.5 px-4 rounded-lg bg-[#DC0015] hover:bg-[#B80012] text-white font-semibold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                >
+                  {printing ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Printer className="w-4 h-4" />
+                  )}
+                  <span>{printing ? 'প্রস্তুত হচ্ছে...' : 'পিডিএফ / প্রিন্ট'}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={printing}
+                  onClick={() => setPrintModalOpen(false)}
+                  className="px-4 py-2.5 rounded-lg border border-neutral-300 hover:bg-neutral-50 cursor-pointer disabled:opacity-50"
+                >
+                  বাতিল
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}
