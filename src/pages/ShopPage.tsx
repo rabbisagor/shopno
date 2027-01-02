@@ -7,6 +7,7 @@ import { haversineKm, parseClientInfo, reverseGeocodeArea } from '../utils/visit
 import { BrandLogo } from '../components/BrandLogo';
 import { ProductThumb } from '../components/ProductThumb';
 import { HeroOffers } from '../components/HeroOffers';
+import { CategoryAisleRack, MultiTierShelfRack } from '../components/ShopShelfRack';
 
 const VISITOR_SESSION_KEY = 'shopno_home_visitor_log_id';
 
@@ -294,6 +295,32 @@ export function ShopPage() {
     [filteredProducts, visibleCount]
   );
 
+  const groupedRacks = useMemo(() => {
+    const map = new Map<string, Product[]>();
+    for (const p of products) {
+      const list = map.get(p.category);
+      if (list) list.push(p);
+      else map.set(p.category, [p]);
+    }
+    const ordered: { category: string; items: Product[] }[] = [];
+    for (const cat of categories) {
+      const items = map.get(cat);
+      if (items && items.length > 0) {
+        ordered.push({ category: cat, items });
+        map.delete(cat);
+      }
+    }
+    for (const [category, items] of map.entries()) {
+      if (items.length > 0) ordered.push({ category, items });
+    }
+    return ordered;
+  }, [categories, products]);
+
+  const selectAisle = (cat: string) => {
+    setCatFilter(cat);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   useEffect(() => {
     setVisibleCount(48);
   }, [catFilter, query]);
@@ -446,11 +473,11 @@ export function ShopPage() {
       {/* 120fps Motion-Graphics Hero Offers Section */}
       {!query.trim() && catFilter === 'all' && <HeroOffers offers={activeOffers} />}
 
-      {/* Clean Products Grid with Category Chips & Pagination */}
-      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-5 sm:py-6 space-y-4 sm:space-y-5">
+      {/* Category-by-Category Super Shop Racks & Shelves */}
+      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-5 sm:py-6 space-y-5 sm:space-y-6">
         {categories.length > 0 && (
           <div
-            aria-label="ক্যাটাগরি"
+            aria-label="ক্যাটাগরি র‍্যাকসমূহ"
             className="flex items-center gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           >
             <button
@@ -462,7 +489,7 @@ export function ShopPage() {
                   : 'bg-white border-neutral-200 text-neutral-700 hover:bg-neutral-50'
               }`}
             >
-              সব ({toBnNumber(products.length)})
+              সব র‍্যাক ({toBnNumber(groupedRacks.length)})
             </button>
             {categories.map((cat) => (
               <button
@@ -481,66 +508,52 @@ export function ShopPage() {
           </div>
         )}
 
-        {filteredProducts.length === 0 ? (
+        {!query.trim() && catFilter === 'all' ? (
+          groupedRacks.length === 0 ? (
+            <div className="bg-white border border-neutral-200 rounded-xl p-12 text-center space-y-2">
+              <p className="text-base font-semibold text-neutral-900">কোনো পণ্য পাওয়া যায়নি</p>
+            </div>
+          ) : (
+            <div className="space-y-6 sm:space-y-7">
+              {groupedRacks.map((rack, index) => (
+                <CategoryAisleRack
+                  key={rack.category}
+                  aisleNumber={index + 1}
+                  category={rack.category}
+                  products={rack.items}
+                  onSelectProduct={openProductModal}
+                  onViewAll={selectAisle}
+                />
+              ))}
+            </div>
+          )
+        ) : filteredProducts.length === 0 ? (
           <div className="bg-white border border-neutral-200 rounded-xl p-12 text-center space-y-2">
             <p className="text-base font-semibold text-neutral-900">কোনো পণ্য পাওয়া যায়নি</p>
             <p className="text-sm text-neutral-500">অন্য নাম দিয়ে আবার চেষ্টা করুন।</p>
           </div>
         ) : (
           <>
-            <section className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5">
-              {visibleProducts.map((product) => (
-                <button
-                  key={product.id}
-                  type="button"
-                  onClick={() => openProductModal(product)}
-                  className="group text-left bg-white border border-neutral-200 rounded-xl overflow-hidden flex flex-col hover:border-neutral-300 active:scale-[0.98] transition-all cursor-pointer"
-                >
-                  <div className="aspect-square sm:aspect-[4/3] w-full overflow-hidden bg-white p-3 sm:p-4 border-b border-neutral-100 flex items-center justify-center">
-                    <ProductThumb
-                      src={product.image}
-                      alt={product.name}
-                      className="w-full h-full object-contain group-hover:scale-[1.04] transition-transform duration-200 gpu-layer"
-                    />
-                  </div>
-                  <div className="p-3 sm:p-4 flex-1 flex flex-col justify-between gap-2">
-                    <div>
-                      <div className="text-xs text-neutral-500 truncate">
-                        {product.brand || product.category}
-                        <span aria-hidden="true" className="mx-1">
-                          ·
-                        </span>
-                        {product.unit}
-                      </div>
-                      <h2 className="text-sm sm:text-base font-semibold text-neutral-900 line-clamp-2 mt-0.5 leading-snug">
-                        {product.name}
-                      </h2>
-                    </div>
-                    <div className="flex items-baseline justify-between gap-2">
-                      <span className="text-base sm:text-lg font-bold text-[#DC0015] tabular-nums">
-                        {formatTaka(product.price)}
-                      </span>
-                      <span
-                        className={`text-xs ${
-                          product.stock > 0 ? 'text-neutral-500' : 'text-[#DC0015]'
-                        }`}
-                      >
-                        {product.stock > 0 ? 'উপলব্ধ' : 'স্টক শেষ'}
-                      </span>
-                    </div>
-                  </div>
-                </button>
-              ))}
-            </section>
+            <MultiTierShelfRack
+              title={query.trim() ? `"${query.trim()}" এর ফলাফল` : catFilter}
+              subtitle={`${toBnNumber(filteredProducts.length)}টি পণ্য পাওয়া গেছে`}
+              categoryForTheme={catFilter !== 'all' ? catFilter : undefined}
+              products={visibleProducts}
+              onSelectProduct={openProductModal}
+              onBackToAll={() => {
+                setCatFilter('all');
+                setQuery('');
+              }}
+            />
 
             {filteredProducts.length > visibleCount && (
-              <div className="pt-2 flex flex-col items-center gap-2">
+              <div className="pt-1 flex flex-col items-center gap-2">
                 <button
                   type="button"
                   onClick={() => setVisibleCount((prev) => prev + 48)}
                   className="px-6 py-2.5 rounded-full bg-white border border-neutral-300 hover:border-[#DC0015] hover:text-[#DC0015] text-sm font-semibold text-neutral-800 transition-colors cursor-pointer"
                 >
-                  আরও দেখুন ({toBnNumber(filteredProducts.length - visibleCount)}টি বাকি)
+                  পরের শেল্ফগুলো দেখুন ({toBnNumber(filteredProducts.length - visibleCount)}টি বাকি)
                 </button>
                 <span className="text-xs text-neutral-500 tabular-nums">
                   দেখানো হচ্ছে {toBnNumber(visibleProducts.length)} /{' '}
