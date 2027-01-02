@@ -1,0 +1,235 @@
+{
+  "entities": {
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Verified Super Admin identity document keyed by Firebase Auth UID",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["super_admin"] },
+        "updatedAt": { "type": "string", "minLength": 1, "maxLength": 64 }
+      },
+      "required": ["uid", "email", "name", "role"]
+    },
+    "StoreConfig": {
+      "title": "StoreConfig",
+      "description": "Public shop categories, delivery zone settings, and catalog metadata",
+      "type": "object",
+      "properties": {
+        "categories": { "type": "array", "description": "Up to 80 category labels" },
+        "deliveryZone": { "type": "object", "description": "Shop delivery area center and radius" },
+        "chunkCount": { "type": "number" },
+        "totalProducts": { "type": "number" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["categories", "deliveryZone"]
+    },
+    "CatalogChunk": {
+      "title": "CatalogChunk",
+      "description": "Chunked public product catalog array (up to 450 items per doc to stay well under 1MB and minimize read quota)",
+      "type": "object",
+      "properties": {
+        "index": { "type": "number" },
+        "items": { "type": "array", "description": "Compact product objects" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["index", "items"]
+    },
+    "Offer": {
+      "title": "Offer",
+      "description": "Promotional banner offers displayed publicly on the online shop and customer dashboards",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "badge": { "type": "string", "maxLength": 80 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "subtitle": { "type": "string", "maxLength": 240 },
+        "highlightText": { "type": "string", "maxLength": 80 },
+        "theme": { "type": "string", "enum": ["crimson", "amber", "dark"] },
+        "images": { "type": "array" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "title", "theme", "active", "createdAt"]
+    },
+    "Supplier": {
+      "title": "Supplier",
+      "description": "Private vendor/supplier records managed by Super Admin",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "company": { "type": "string", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "address": { "type": "string", "maxLength": 240 },
+        "productsNote": { "type": "string", "maxLength": 300 },
+        "dueAmount": { "type": "number" },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "name", "company", "phone", "dueAmount", "createdAt"]
+    },
+    "Account": {
+      "title": "Account",
+      "description": "Staff (cashier) and loyalty customer account records including PII (strictly admin-only in Firestore)",
+      "type": "object",
+      "properties": {
+        "username": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-z0-9._-]+$" },
+        "password": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["super_admin", "cashier", "customer"] },
+        "points": { "type": "number" },
+        "phone": { "type": "string", "maxLength": 40 },
+        "whatsapp": { "type": "string", "maxLength": 40 },
+        "email": { "type": "string", "maxLength": 200 },
+        "location": { "type": "string", "maxLength": 300 },
+        "lastLat": { "type": "number" },
+        "lastLng": { "type": "number" },
+        "locationUpdatedAt": { "type": "string", "maxLength": 64 },
+        "avatar": { "type": "string", "maxLength": 120000 },
+        "memberNumber": { "type": "string", "maxLength": 40 },
+        "validThru": { "type": "string", "maxLength": 16 },
+        "changeHistory": { "type": "array" }
+      },
+      "required": ["username", "name", "role", "points"]
+    },
+    "PosSale": {
+      "title": "PosSale",
+      "description": "Completed POS sale invoices (strictly admin-only in Firestore)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "invoiceNo": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "cashierUsername": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "cashierName": { "type": "string", "maxLength": 120 },
+        "items": { "type": "array" },
+        "subtotal": { "type": "number" },
+        "discount": { "type": "number" },
+        "discountType": { "type": "string", "enum": ["amount", "percent"] },
+        "discountInputValue": { "type": "number" },
+        "memberUsername": { "type": "string", "maxLength": 64 },
+        "memberName": { "type": "string", "maxLength": 120 },
+        "memberPhone": { "type": "string", "maxLength": 40 },
+        "memberPointsAfter": { "type": "number" },
+        "pointsEarned": { "type": "number" },
+        "pointsRedeemed": { "type": "number" },
+        "pointsDiscount": { "type": "number" },
+        "total": { "type": "number" },
+        "paid": { "type": "number" },
+        "change": { "type": "number" },
+        "paymentMethod": { "type": "string", "enum": ["cash", "bkash", "nagad", "card"] },
+        "refunded": { "type": "boolean" },
+        "refundedAt": { "type": "string", "maxLength": 64 },
+        "refundReason": { "type": "string", "maxLength": 240 },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "invoiceNo", "cashierUsername", "items", "subtotal", "total", "paid", "paymentMethod", "createdAt"]
+    },
+    "CashSession": {
+      "title": "CashSession",
+      "description": "Cashier drawer open/close sessions",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "cashierUsername": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "cashierName": { "type": "string", "maxLength": 120 },
+        "floatCash": { "type": "number" },
+        "status": { "type": "string", "enum": ["open", "closed"] },
+        "drawerOpen": { "type": "boolean" },
+        "openedAt": { "type": "string", "maxLength": 64 },
+        "closedAt": { "type": "string", "maxLength": 64 },
+        "expectedCash": { "type": "number" },
+        "countedCash": { "type": "number" },
+        "totalSales": { "type": "number" },
+        "cashSales": { "type": "number" }
+      },
+      "required": ["id", "cashierUsername", "floatCash", "status", "drawerOpen", "openedAt"]
+    },
+    "CashEventLog": {
+      "title": "CashEventLog",
+      "description": "Audit log of drawer and counter open/close events",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "type": { "type": "string", "enum": ["drawer_open", "drawer_close", "counter_open", "counter_close"] },
+        "cashierUsername": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "cashierName": { "type": "string", "maxLength": 120 },
+        "sessionId": { "type": "string", "maxLength": 128 },
+        "amount": { "type": "number" },
+        "expectedCash": { "type": "number" },
+        "countedCash": { "type": "number" },
+        "totalSales": { "type": "number" },
+        "note": { "type": "string", "maxLength": 240 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "adminEmail": { "type": "string", "maxLength": 200 },
+        "readByAdmin": { "type": "boolean" }
+      },
+      "required": ["id", "type", "cashierUsername", "sessionId", "createdAt", "adminEmail"]
+    },
+    "StoreShift": {
+      "title": "StoreShift",
+      "description": "Daily shop open/close shift record managed exclusively by Super Admin",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "dateKey": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "maxLength": 10 },
+        "status": { "type": "string", "enum": ["open", "closed"] },
+        "openedAt": { "type": "string", "maxLength": 64 },
+        "openedBy": { "type": "string", "maxLength": 120 },
+        "closedAt": { "type": "string", "maxLength": 64 },
+        "closedBy": { "type": "string", "maxLength": 120 },
+        "totalSales": { "type": "number" },
+        "cashSales": { "type": "number" },
+        "otherSales": { "type": "number" },
+        "billCount": { "type": "number" },
+        "refundCount": { "type": "number" },
+        "refundAmount": { "type": "number" },
+        "counterSessionsCount": { "type": "number" },
+        "topProductName": { "type": "string", "maxLength": 160 },
+        "topProductQty": { "type": "number" },
+        "note": { "type": "string", "maxLength": 300 }
+      },
+      "required": ["id", "dateKey", "status", "openedAt", "openedBy"]
+    },
+    "VisitorLog": {
+      "title": "VisitorLog",
+      "description": "Append-only homepage visitor geolocation and device records (publicly creatable with strict schema validation; readable/deletable strictly by Super Admin)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "visitedAt": { "type": "string", "maxLength": 64 },
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "areaName": { "type": "string", "maxLength": 200 },
+        "inDeliveryArea": { "type": "boolean" },
+        "distanceKm": { "type": "number" },
+        "locationStatus": { "type": "string", "enum": ["tracked", "denied", "unsupported", "pending"] },
+        "customerUsername": { "type": "string", "maxLength": 64 },
+        "customerName": { "type": "string", "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "browser": { "type": "string", "maxLength": 80 },
+        "device": { "type": "string", "maxLength": 60 },
+        "os": { "type": "string", "maxLength": 80 },
+        "networkType": { "type": "string", "maxLength": 40 },
+        "downlinkMbps": { "type": "number" },
+        "screenSize": { "type": "string", "maxLength": 40 },
+        "language": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["id", "visitedAt", "locationStatus", "browser", "device", "os", "screenSize", "language"]
+    }
+  },
+  "firestore": {
+    "/admins/{uid}": { "schema": { "$ref": "#/entities/AdminUser" }, "description": "Super Admin verified profile" },
+    "/settings/{configId}": { "schema": { "$ref": "#/entities/StoreConfig" }, "description": "Public categories and delivery zone configuration" },
+    "/catalogChunks/{chunkId}": { "schema": { "$ref": "#/entities/CatalogChunk" }, "description": "Public product catalog chunks" },
+    "/offers/{offerId}": { "schema": { "$ref": "#/entities/Offer" }, "description": "Public promotional offers" },
+    "/suppliers/{supplierId}": { "schema": { "$ref": "#/entities/Supplier" }, "description": "Private supplier records" },
+    "/accounts/{username}": { "schema": { "$ref": "#/entities/Account" }, "description": "Staff and customer accounts (PII isolated)" },
+    "/sales/{saleId}": { "schema": { "$ref": "#/entities/PosSale" }, "description": "POS invoices" },
+    "/cashSessions/{sessionId}": { "schema": { "$ref": "#/entities/CashSession" }, "description": "Cash drawer sessions" },
+    "/cashLogs/{logId}": { "schema": { "$ref": "#/entities/CashEventLog" }, "description": "Cash drawer audit logs" },
+    "/storeShifts/{shiftId}": { "schema": { "$ref": "#/entities/StoreShift" }, "description": "Daily shop shifts" },
+    "/visitorLogs/{visitorId}": { "schema": { "$ref": "#/entities/VisitorLog" }, "description": "Append-only visitor location and device logs" }
+  }
+}

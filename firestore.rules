@@ -1,0 +1,357 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9._\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerified() && request.auth.token.email == 'rabbisagorbd@gmail.com';
+    }
+
+    function isOptString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isOptNumber(data, key) {
+      return !(key in data) || (data[key] is number);
+    }
+
+    function isOptBool(data, key) {
+      return !(key in data) || (data[key] is bool);
+    }
+
+    function isValidAdminUser(data, uid) {
+      return data.keys().hasAll(['uid', 'email', 'name', 'role']) &&
+        data.keys().hasOnly(['uid', 'email', 'name', 'role', 'updatedAt']) &&
+        data.uid == uid &&
+        data.uid is string && data.uid.size() <= 128 &&
+        data.email is string && data.email == 'rabbisagorbd@gmail.com' && data.email.size() <= 200 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.role == 'super_admin' &&
+        isOptString(data, 'updatedAt', 64);
+    }
+
+    function isValidStoreConfig(data) {
+      return data.keys().hasAll(['categories', 'deliveryZone']) &&
+        data.keys().hasOnly(['categories', 'deliveryZone', 'chunkCount', 'totalProducts', 'updatedAt']) &&
+        data.categories is list && data.categories.size() <= 80 &&
+        data.deliveryZone is map &&
+        data.deliveryZone.keys().hasAll(['areaLabel', 'centerLat', 'centerLng', 'radiusKm']) &&
+        data.deliveryZone.keys().hasOnly(['areaLabel', 'centerLat', 'centerLng', 'radiusKm']) &&
+        data.deliveryZone.areaLabel is string && data.deliveryZone.areaLabel.size() <= 120 &&
+        data.deliveryZone.centerLat is number &&
+        data.deliveryZone.centerLng is number &&
+        data.deliveryZone.radiusKm is number && data.deliveryZone.radiusKm >= 0.5 && data.deliveryZone.radiusKm <= 500 &&
+        isOptNumber(data, 'chunkCount') &&
+        isOptNumber(data, 'totalProducts') &&
+        isOptString(data, 'updatedAt', 64);
+    }
+
+    function isValidCatalogChunk(data) {
+      return data.keys().hasAll(['index', 'items']) &&
+        data.keys().hasOnly(['index', 'items', 'updatedAt']) &&
+        data.index is number && data.index >= 0 && data.index <= 100 &&
+        data.items is list && data.items.size() <= 500 &&
+        isOptString(data, 'updatedAt', 64);
+    }
+
+    function isValidOffer(data, offerId) {
+      return data.keys().hasAll(['id', 'title', 'theme', 'active', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'badge', 'title', 'subtitle', 'highlightText', 'theme', 'images', 'active', 'createdAt']) &&
+        data.id == offerId &&
+        data.id is string && data.id.size() >= 1 && data.id.size() <= 128 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+        data.theme in ['crimson', 'amber', 'dark'] &&
+        data.active is bool &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        isOptString(data, 'badge', 80) &&
+        isOptString(data, 'subtitle', 240) &&
+        isOptString(data, 'highlightText', 80) &&
+        (!('images' in data) || (data.images is list && data.images.size() <= 10));
+    }
+
+    function isValidSupplier(data, supplierId) {
+      return data.keys().hasAll(['id', 'name', 'company', 'phone', 'dueAmount', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'name', 'company', 'phone', 'address', 'productsNote', 'dueAmount', 'createdAt']) &&
+        data.id == supplierId &&
+        data.id is string && data.id.size() >= 1 && data.id.size() <= 128 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.company is string && data.company.size() <= 160 &&
+        data.phone is string && data.phone.size() <= 40 &&
+        data.dueAmount is number &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        isOptString(data, 'address', 240) &&
+        isOptString(data, 'productsNote', 300);
+    }
+
+    function isValidAccount(data, docUsername) {
+      return data.keys().hasAll(['username', 'name', 'role', 'points']) &&
+        data.keys().hasOnly([
+          'username', 'password', 'name', 'role', 'points',
+          'phone', 'whatsapp', 'email', 'location',
+          'lastLat', 'lastLng', 'locationUpdatedAt',
+          'avatar', 'memberNumber', 'validThru', 'changeHistory'
+        ]) &&
+        data.username == docUsername &&
+        data.username is string && data.username.size() >= 1 && data.username.size() <= 64 &&
+        data.username.matches('^[a-z0-9._\\-]+$') &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.role in ['super_admin', 'cashier', 'customer'] &&
+        data.points is number && data.points >= 0 &&
+        isOptString(data, 'password', 128) &&
+        isOptString(data, 'phone', 40) &&
+        isOptString(data, 'whatsapp', 40) &&
+        isOptString(data, 'email', 200) &&
+        isOptString(data, 'location', 300) &&
+        isOptNumber(data, 'lastLat') &&
+        isOptNumber(data, 'lastLng') &&
+        isOptString(data, 'locationUpdatedAt', 64) &&
+        isOptString(data, 'avatar', 120000) &&
+        isOptString(data, 'memberNumber', 40) &&
+        isOptString(data, 'validThru', 16) &&
+        (!('changeHistory' in data) || (data.changeHistory is list && data.changeHistory.size() <= 60));
+    }
+
+    function isValidPosSale(data, saleId) {
+      return data.keys().hasAll(['id', 'invoiceNo', 'cashierUsername', 'items', 'subtotal', 'total', 'paid', 'paymentMethod', 'createdAt']) &&
+        data.keys().hasOnly([
+          'id', 'invoiceNo', 'cashierUsername', 'cashierName', 'items',
+          'subtotal', 'discount', 'discountType', 'discountInputValue',
+          'memberUsername', 'memberName', 'memberPhone', 'memberPointsAfter',
+          'pointsEarned', 'pointsRedeemed', 'pointsDiscount',
+          'total', 'paid', 'change', 'paymentMethod',
+          'refunded', 'refundedAt', 'refundReason', 'createdAt'
+        ]) &&
+        data.id == saleId &&
+        data.id is string && data.id.size() >= 1 && data.id.size() <= 128 &&
+        data.invoiceNo is string && data.invoiceNo.size() >= 1 && data.invoiceNo.size() <= 40 &&
+        data.cashierUsername is string && data.cashierUsername.size() >= 1 && data.cashierUsername.size() <= 64 &&
+        data.items is list && data.items.size() <= 200 &&
+        data.subtotal is number && data.total is number && data.paid is number &&
+        data.paymentMethod in ['cash', 'bkash', 'nagad', 'card'] &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        isOptString(data, 'cashierName', 120) &&
+        isOptNumber(data, 'discount') &&
+        (!('discountType' in data) || data.discountType in ['amount', 'percent']) &&
+        isOptNumber(data, 'discountInputValue') &&
+        isOptString(data, 'memberUsername', 64) &&
+        isOptString(data, 'memberName', 120) &&
+        isOptString(data, 'memberPhone', 40) &&
+        isOptNumber(data, 'memberPointsAfter') &&
+        isOptNumber(data, 'pointsEarned') &&
+        isOptNumber(data, 'pointsRedeemed') &&
+        isOptNumber(data, 'pointsDiscount') &&
+        isOptNumber(data, 'change') &&
+        isOptBool(data, 'refunded') &&
+        isOptString(data, 'refundedAt', 64) &&
+        isOptString(data, 'refundReason', 240);
+    }
+
+    function isValidCashSession(data, sessionId) {
+      return data.keys().hasAll(['id', 'cashierUsername', 'floatCash', 'status', 'drawerOpen', 'openedAt']) &&
+        data.keys().hasOnly([
+          'id', 'cashierUsername', 'cashierName', 'floatCash', 'status', 'drawerOpen',
+          'openedAt', 'closedAt', 'expectedCash', 'countedCash', 'totalSales', 'cashSales'
+        ]) &&
+        data.id == sessionId &&
+        data.id is string && data.id.size() >= 1 && data.id.size() <= 128 &&
+        data.cashierUsername is string && data.cashierUsername.size() >= 1 && data.cashierUsername.size() <= 64 &&
+        data.floatCash is number && data.floatCash >= 0 &&
+        data.status in ['open', 'closed'] &&
+        data.drawerOpen is bool &&
+        data.openedAt is string && data.openedAt.size() <= 64 &&
+        isOptString(data, 'cashierName', 120) &&
+        isOptString(data, 'closedAt', 64) &&
+        isOptNumber(data, 'expectedCash') &&
+        isOptNumber(data, 'countedCash') &&
+        isOptNumber(data, 'totalSales') &&
+        isOptNumber(data, 'cashSales');
+    }
+
+    function isValidCashLog(data, logId) {
+      return data.keys().hasAll(['id', 'type', 'cashierUsername', 'sessionId', 'createdAt', 'adminEmail']) &&
+        data.keys().hasOnly([
+          'id', 'type', 'cashierUsername', 'cashierName', 'sessionId',
+          'amount', 'expectedCash', 'countedCash', 'totalSales',
+          'note', 'createdAt', 'adminEmail', 'readByAdmin'
+        ]) &&
+        data.id == logId &&
+        data.id is string && data.id.size() >= 1 && data.id.size() <= 128 &&
+        data.type in ['drawer_open', 'drawer_close', 'counter_open', 'counter_close'] &&
+        data.cashierUsername is string && data.cashierUsername.size() >= 1 && data.cashierUsername.size() <= 64 &&
+        data.sessionId is string && data.sessionId.size() <= 128 &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.adminEmail is string && data.adminEmail.size() <= 200 &&
+        isOptString(data, 'cashierName', 120) &&
+        isOptNumber(data, 'amount') &&
+        isOptNumber(data, 'expectedCash') &&
+        isOptNumber(data, 'countedCash') &&
+        isOptNumber(data, 'totalSales') &&
+        isOptString(data, 'note', 240) &&
+        isOptBool(data, 'readByAdmin');
+    }
+
+    function isValidStoreShift(data, shiftId) {
+      return data.keys().hasAll(['id', 'dateKey', 'status', 'openedAt', 'openedBy']) &&
+        data.keys().hasOnly([
+          'id', 'dateKey', 'status', 'openedAt', 'openedBy', 'closedAt', 'closedBy',
+          'totalSales', 'cashSales', 'otherSales', 'billCount', 'refundCount', 'refundAmount',
+          'counterSessionsCount', 'topProductName', 'topProductQty', 'note'
+        ]) &&
+        data.id == shiftId &&
+        data.id is string && data.id.size() >= 1 && data.id.size() <= 128 &&
+        data.dateKey is string && data.dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+        data.status in ['open', 'closed'] &&
+        data.openedAt is string && data.openedAt.size() <= 64 &&
+        data.openedBy is string && data.openedBy.size() <= 120 &&
+        isOptString(data, 'closedAt', 64) &&
+        isOptString(data, 'closedBy', 120) &&
+        isOptNumber(data, 'totalSales') &&
+        isOptNumber(data, 'cashSales') &&
+        isOptNumber(data, 'otherSales') &&
+        isOptNumber(data, 'billCount') &&
+        isOptNumber(data, 'refundCount') &&
+        isOptNumber(data, 'refundAmount') &&
+        isOptNumber(data, 'counterSessionsCount') &&
+        isOptString(data, 'topProductName', 160) &&
+        isOptNumber(data, 'topProductQty') &&
+        isOptString(data, 'note', 300);
+    }
+
+    function isValidVisitorLog(data, visitorId) {
+      return data.keys().hasAll(['id', 'visitedAt', 'locationStatus', 'browser', 'device', 'os', 'screenSize', 'language']) &&
+        data.keys().hasOnly([
+          'id', 'visitedAt', 'lat', 'lng', 'areaName', 'inDeliveryArea', 'distanceKm',
+          'locationStatus', 'customerUsername', 'customerName', 'phone',
+          'browser', 'device', 'os', 'networkType', 'downlinkMbps', 'screenSize', 'language'
+        ]) &&
+        data.id == visitorId &&
+        data.id is string && data.id.size() >= 1 && data.id.size() <= 128 &&
+        data.visitedAt is string && data.visitedAt.size() <= 64 &&
+        data.locationStatus in ['tracked', 'denied', 'unsupported', 'pending'] &&
+        data.browser is string && data.browser.size() <= 80 &&
+        data.device is string && data.device.size() <= 60 &&
+        data.os is string && data.os.size() <= 80 &&
+        data.screenSize is string && data.screenSize.size() <= 40 &&
+        data.language is string && data.language.size() <= 40 &&
+        isOptNumber(data, 'lat') &&
+        isOptNumber(data, 'lng') &&
+        isOptString(data, 'areaName', 200) &&
+        isOptBool(data, 'inDeliveryArea') &&
+        isOptNumber(data, 'distanceKm') &&
+        isOptString(data, 'customerUsername', 64) &&
+        isOptString(data, 'customerName', 120) &&
+        isOptString(data, 'phone', 40) &&
+        isOptString(data, 'networkType', 40) &&
+        isOptNumber(data, 'downlinkMbps');
+    }
+
+    // Verified Super Admin identity record
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && isAdmin() && request.auth.uid == uid;
+      allow list: if isAdmin();
+      allow create, update: if isValidId(uid) && isAdmin() && request.auth.uid == uid && isValidAdminUser(incoming(), uid);
+      allow delete: if false;
+    }
+
+    // Public shop settings (categories + delivery zone) — Super Admin writes only
+    match /settings/{configId} {
+      allow get: if isValidId(configId);
+      allow list: if false;
+      allow create, update: if isValidId(configId) && isAdmin() && isValidStoreConfig(incoming());
+      allow delete: if isValidId(configId) && isAdmin();
+    }
+
+    // Public product catalog chunks — Super Admin writes only
+    match /catalogChunks/{chunkId} {
+      allow get: if isValidId(chunkId);
+      allow list: if true;
+      allow create, update: if isValidId(chunkId) && isAdmin() && isValidCatalogChunk(incoming());
+      allow delete: if isValidId(chunkId) && isAdmin();
+    }
+
+    // Public promotional offers — Super Admin writes only
+    match /offers/{offerId} {
+      allow get: if isValidId(offerId);
+      allow list: if true;
+      allow create, update: if isValidId(offerId) && isAdmin() && isValidOffer(incoming(), offerId);
+      allow delete: if isValidId(offerId) && isAdmin();
+    }
+
+    // Private suppliers — strictly Super Admin only
+    match /suppliers/{supplierId} {
+      allow get: if isValidId(supplierId) && isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if isValidId(supplierId) && isAdmin() && isValidSupplier(incoming(), supplierId);
+      allow delete: if isValidId(supplierId) && isAdmin();
+    }
+
+    // Accounts (contains PII & passwords) — strictly Super Admin only
+    match /accounts/{username} {
+      allow get: if isValidId(username) && isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if isValidId(username) && isAdmin() && isValidAccount(incoming(), username);
+      allow delete: if isValidId(username) && isAdmin() && resource.data.role != 'super_admin';
+    }
+
+    // POS sales — strictly Super Admin only
+    match /sales/{saleId} {
+      allow get: if isValidId(saleId) && isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if isValidId(saleId) && isAdmin() && isValidPosSale(incoming(), saleId);
+      allow delete: if isValidId(saleId) && isAdmin();
+    }
+
+    // Cash drawer sessions — strictly Super Admin only
+    match /cashSessions/{sessionId} {
+      allow get: if isValidId(sessionId) && isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if isValidId(sessionId) && isAdmin() && isValidCashSession(incoming(), sessionId);
+      allow delete: if isValidId(sessionId) && isAdmin();
+    }
+
+    // Cash drawer audit logs — strictly Super Admin only
+    match /cashLogs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if isValidId(logId) && isAdmin() && isValidCashLog(incoming(), logId);
+      allow delete: if isValidId(logId) && isAdmin();
+    }
+
+    // Daily store shifts — strictly Super Admin only
+    match /storeShifts/{shiftId} {
+      allow get: if isValidId(shiftId) && isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if isValidId(shiftId) && isAdmin() && isValidStoreShift(incoming(), shiftId);
+      allow delete: if isValidId(shiftId) && isAdmin();
+    }
+
+    // Visitor logs — append-only public create with strict schema; read/delete Super Admin only
+    match /visitorLogs/{visitorId} {
+      allow get: if isValidId(visitorId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(visitorId) && isValidVisitorLog(incoming(), visitorId);
+      allow update: if false;
+      allow delete: if isValidId(visitorId) && isAdmin();
+    }
+  }
+}

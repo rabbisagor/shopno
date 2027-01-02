@@ -54,38 +54,57 @@ export function ShopPage() {
       if (!currentLogId && typeof window !== 'undefined') {
         currentLogId = window.sessionStorage.getItem(VISITOR_SESSION_KEY);
       }
-
-      if (!currentLogId && ensureLog) {
-        const client = parseClientInfo();
-        const created = recordVisitorLog({
-          locationStatus: 'pending',
-          customerUsername: user?.username,
-          customerName: user?.name,
-          phone: memberAccount?.phone,
-          browser: client.browser,
-          device: client.device,
-          os: client.os,
-          networkType: client.networkType,
-          downlinkMbps: client.downlinkMbps,
-          screenSize: client.screenSize,
-          language: client.language,
-        });
-        currentLogId = created.id;
-        logIdRef.current = created.id;
-        try {
-          window.sessionStorage.setItem(VISITOR_SESSION_KEY, created.id);
-        } catch {
-          // ignore storage errors
-        }
-      } else if (currentLogId) {
+      if (currentLogId) {
         logIdRef.current = currentLogId;
       }
 
+      const finalizeLog = (patch: {
+        locationStatus: 'tracked' | 'denied' | 'unsupported';
+        lat?: number;
+        lng?: number;
+        areaName?: string;
+        inDeliveryArea?: boolean;
+        distanceKm?: number;
+      }) => {
+        if (!currentLogId && ensureLog) {
+          const client = parseClientInfo();
+          const created = recordVisitorLog({
+            ...patch,
+            customerUsername: user?.username,
+            customerName: user?.name,
+            phone: memberAccount?.phone,
+            browser: client.browser,
+            device: client.device,
+            os: client.os,
+            networkType: client.networkType,
+            downlinkMbps: client.downlinkMbps,
+            screenSize: client.screenSize,
+            language: client.language,
+          });
+          currentLogId = created.id;
+          logIdRef.current = created.id;
+          try {
+            window.sessionStorage.setItem(VISITOR_SESSION_KEY, created.id);
+          } catch {
+            // ignore storage errors
+          }
+        } else if (currentLogId) {
+          updateVisitorLog(currentLogId, {
+            ...patch,
+            ...(user
+              ? {
+                  customerUsername: user.username,
+                  customerName: user.name,
+                  phone: memberAccount?.phone,
+                }
+              : {}),
+          });
+        }
+      };
+
       if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
         setLocState({ status: 'unsupported' });
-        if (currentLogId) {
-          updateVisitorLog(currentLogId, { locationStatus: 'unsupported' });
-        }
+        finalizeLog({ locationStatus: 'unsupported' });
         return;
       }
 
@@ -111,42 +130,33 @@ export function ShopPage() {
             distanceKm,
           });
 
-          if (currentLogId) {
-            updateVisitorLog(currentLogId, {
-              locationStatus: 'tracked',
-              lat,
-              lng,
-              areaName: coordFallback,
-              inDeliveryArea,
-              distanceKm,
-              ...(user
-                ? {
-                    customerUsername: user.username,
-                    customerName: user.name,
-                    phone: memberAccount?.phone,
-                  }
-                : {}),
-            });
-          }
+          const resolvedArea = await Promise.race([
+            reverseGeocodeArea(lat, lng),
+            new Promise<undefined>((resolve) =>
+              window.setTimeout(() => resolve(undefined), 4000)
+            ),
+          ]);
+          const finalArea = resolvedArea || coordFallback;
 
-          const resolvedArea = await reverseGeocodeArea(lat, lng);
-          if (resolvedArea) {
-            setLocState({
-              status: 'tracked',
-              areaName: resolvedArea,
-              inDeliveryArea,
-              distanceKm,
-            });
-            if (currentLogId) {
-              updateVisitorLog(currentLogId, { areaName: resolvedArea });
-            }
-          }
+          setLocState({
+            status: 'tracked',
+            areaName: finalArea,
+            inDeliveryArea,
+            distanceKm,
+          });
+
+          finalizeLog({
+            locationStatus: 'tracked',
+            lat,
+            lng,
+            areaName: finalArea,
+            inDeliveryArea,
+            distanceKm,
+          });
         },
         () => {
           setLocState({ status: 'denied' });
-          if (currentLogId) {
-            updateVisitorLog(currentLogId, { locationStatus: 'denied' });
-          }
+          finalizeLog({ locationStatus: 'denied' });
         },
         { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 }
       );

@@ -1,4 +1,5 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
 import type {
   AccountChangeEntry,
   AccountChangeField,
@@ -21,12 +22,33 @@ import type {
 import { INITIAL_CATEGORIES, INITIAL_PRODUCTS } from '../data/catalog';
 import { INITIAL_OFFERS } from '../data/offers';
 import { INITIAL_SUPPLIERS } from '../data/suppliers';
+import { auth, googleProvider, SUPER_ADMIN_EMAIL } from '../firebase';
+import {
+  clearAllVisitorLogsDocs,
+  createPublicVisitorLog,
+  deleteAccountDoc,
+  deleteOfferDoc,
+  deleteSupplierDoc,
+  fetchPublicStoreData,
+  isCurrentUserAdmin,
+  markAllCashLogsReadBatch,
+  saveAccountDoc,
+  saveAdminRecord,
+  saveCashLogDoc,
+  saveCashSessionDoc,
+  saveCatalogChunks,
+  saveOfferDoc,
+  saveSaleDoc,
+  saveStoreConfig,
+  saveStoreShiftDoc,
+  saveSupplierDoc,
+  syncAdminStoreWithFirestore,
+} from '../services/firestoreSync';
 
 export const POINTS_PER_TAKA_REDEEM = 1000;
-export const ADMIN_ALERT_EMAIL = 'rabbisagorbd@gmail.com';
+export const ADMIN_ALERT_EMAIL = SUPER_ADMIN_EMAIL;
 
 const INITIAL_ACCOUNTS: AccountRecord[] = [
-  { username: 'admin', password: 'admin', name: 'এডমিন', role: 'super_admin', points: 0 },
   { username: 'rabbi', password: 'rabbi', name: 'রাব্বি', role: 'cashier', points: 0 },
   { username: 'mitu', password: 'mitu', name: 'মিতু ইসলাম', role: 'customer', points: 0 },
 ];
@@ -179,6 +201,12 @@ function ensureProductExpiryDates(list: Product[]): Product[] {
   });
 }
 
+function safeFire(promise: Promise<unknown>): void {
+  void promise.catch((err) => {
+    console.error('Background Firestore sync failed:', err);
+  });
+}
+
 export interface StoreShiftSummary {
   totalSales: number;
   cashSales: number;
@@ -201,7 +229,9 @@ export interface SessionShiftStats {
 
 interface StoreContextValue {
   user: AuthUser | null;
+  authReady: boolean;
   login: (username: string, password: string) => AuthUser | null;
+  loginWithGoogle: () => Promise<{ ok: boolean; error?: string; user?: AuthUser }>;
   logout: () => void;
 
   accounts: AccountRecord[];
@@ -277,12 +307,18 @@ interface StoreContextValue {
 const StoreContext = createContext<StoreContextValue | null>(null);
 
 export function StoreProvider({ children }: { children: React.ReactNode }) {
-  const [user, setUser] = useState<AuthUser | null>(() =>
-    readStorage<AuthUser | null>(STORAGE_KEYS.auth, null)
-  );
+  const [user, setUser] = useState<AuthUser | null>(() => {
+    const saved = readStorage<AuthUser | null>(STORAGE_KEYS.auth, null);
+    // Super Admin must authenticate via Google Firebase Auth
+    if (saved?.role === 'super_admin') return null;
+    return saved;
+  });
+  const [authReady, setAuthReady] = useState(false);
+
   const [accounts, setAccounts] = useState<AccountRecord[]>(() => {
     const stored = readStorage<AccountRecord[]>(STORAGE_KEYS.accounts, []);
-    if (stored.length > 0) return ensureCustomerCardFields(stored);
+    const cleaned = stored.filter((a) => a.role !== 'super_admin');
+    if (cleaned.length > 0) return ensureCustomerCardFields(cleaned);
     const seeded = ensureCustomerCardFields(INITIAL_ACCOUNTS);
     writeStorage(STORAGE_KEYS.accounts, seeded);
     return seeded;
@@ -349,6 +385,33 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     readStorage<DeliveryZoneConfig>(STORAGE_KEYS.deliveryZone, DEFAULT_DELIVERY_ZONE)
   );
 
+  // Refs for fresh data inside async callbacks and debounced Firestore saves
+  const productsRef = useRef(products);
+  const categoriesRef = useRef(categories);
+  const deliveryZoneRef = useRef(deliveryZone);
+  const offersRef = useRef(offers);
+  const suppliersRef = useRef(suppliers);
+  const accountsRef = useRef(accounts);
+  const salesRef = useRef(sales);
+  const cashSessionsRef = useRef(cashSessions);
+  const cashLogsRef = useRef(cashLogs);
+  const storeShiftsRef = useRef(storeShifts);
+  const visitorLogsRef = useRef(visitorLogs);
+  const catalogSyncTimerRef = useRef<number | null>(null);
+  const adminSyncInFlightRef = useRef(false);
+
+  productsRef.current = products;
+  categoriesRef.current = categories;
+  deliveryZoneRef.current = deliveryZone;
+  offersRef.current = offers;
+  suppliersRef.current = suppliers;
+  accountsRef.current = accounts;
+  salesRef.current = sales;
+  cashSessionsRef.current = cashSessions;
+  cashLogsRef.current = cashLogs;
+  storeShiftsRef.current = storeShifts;
+  visitorLogsRef.current = visitorLogs;
+
   useEffect(() => writeStorage(STORAGE_KEYS.auth, user), [user]);
   useEffect(() => writeStorage(STORAGE_KEYS.accounts, accounts), [accounts]);
   useEffect(() => writeStorage(STORAGE_KEYS.products, products), [products]);
@@ -363,10 +426,150 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => writeStorage(STORAGE_KEYS.deliveryZone, deliveryZone), [deliveryZone]);
 
   useEffect(() => {
+    return () => {
+      if (catalogSyncTimerRef.current) {
+        window.clearTimeout(catalogSyncTimerRef.current);
+      }
+    };
+  }, []);
+
+  const scheduleCatalogSync = useCallback((nextProducts?: Product[]) => {
+    if (!isCurrentUserAdmin()) return;
+    if (catalogSyncTimerRef.current) {
+      window.clearTimeout(catalogSyncTimerRef.current);
+    }
+    catalogSyncTimerRef.current = window.setTimeout(() => {
+      const targetProducts = nextProducts ?? productsRef.current;
+      safeFire(
+        saveCatalogChunks(targetProducts).then((chunkCount) =>
+          saveStoreConfig(
+            categoriesRef.current,
+            deliveryZoneRef.current,
+            chunkCount,
+            targetProducts.length
+          )
+        )
+      );
+      catalogSyncTimerRef.current = null;
+    }, 900);
+  }, []);
+
+  const syncStoreConfigNow = useCallback((nextCats?: string[], nextZone?: DeliveryZoneConfig) => {
+    if (!isCurrentUserAdmin()) return;
+    const cats = nextCats ?? categoriesRef.current;
+    const zone = nextZone ?? deliveryZoneRef.current;
+    const total = productsRef.current.length;
+    const chunkCount = Math.ceil(total / 350);
+    safeFire(saveStoreConfig(cats, zone, chunkCount, total));
+  }, []);
+
+  const runAdminHydrateAndSync = useCallback(async () => {
+    if (!isCurrentUserAdmin() || adminSyncInFlightRef.current) return;
+    adminSyncInFlightRef.current = true;
+    try {
+      const synced = await syncAdminStoreWithFirestore({
+        products: productsRef.current,
+        categories: categoriesRef.current,
+        deliveryZone: deliveryZoneRef.current,
+        offers: offersRef.current,
+        suppliers: suppliersRef.current,
+        accounts: accountsRef.current,
+        sales: salesRef.current,
+        cashSessions: cashSessionsRef.current,
+        cashLogs: cashLogsRef.current,
+        storeShifts: storeShiftsRef.current,
+        visitorLogs: visitorLogsRef.current,
+      });
+      setProducts(ensureProductExpiryDates(synced.products));
+      setCategories(synced.categories);
+      setDeliveryZone(synced.deliveryZone);
+      setOffers(synced.offers);
+      setSuppliers(synced.suppliers);
+      setAccounts(ensureCustomerCardFields(synced.accounts));
+      setSales(synced.sales);
+      setCashSessions(synced.cashSessions);
+      setCashLogs(synced.cashLogs);
+      setStoreShifts(synced.storeShifts);
+      setVisitorLogs(synced.visitorLogs);
+    } catch (error) {
+      console.error('Admin Firestore sync failed:', error);
+    } finally {
+      adminSyncInFlightRef.current = false;
+    }
+  }, []);
+
+  // Load public catalog, categories, delivery zone & offers from Firestore for all visitors
+  useEffect(() => {
+    let active = true;
+    void fetchPublicStoreData()
+      .then((pub) => {
+        if (!active) return;
+        if (pub.products && pub.products.length > 0) {
+          setProducts(ensureProductExpiryDates(pub.products));
+        }
+        if (pub.categories && pub.categories.length > 0) {
+          setCategories(pub.categories);
+        }
+        if (pub.deliveryZone) {
+          setDeliveryZone(pub.deliveryZone);
+        }
+        if (pub.offers && pub.offers.length > 0) {
+          setOffers(pub.offers);
+        }
+      })
+      .catch((err) => {
+        console.warn('Public Firestore load skipped:', err);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Listen to Firebase Auth state for Super Admin Google login
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (fbUser) => {
+      if (
+        fbUser &&
+        fbUser.emailVerified &&
+        (fbUser.email ?? '').toLowerCase() === SUPER_ADMIN_EMAIL
+      ) {
+        const adminAuthUser: AuthUser = {
+          username: 'admin',
+          name: fbUser.displayName?.trim() || 'এডমিন',
+          role: 'super_admin',
+        };
+        setUser(adminAuthUser);
+        void saveAdminRecord(fbUser.uid, adminAuthUser.name)
+          .then(() => runAdminHydrateAndSync())
+          .catch((err) => console.error('Admin init failed:', err));
+      } else if (fbUser) {
+        // Any non-authorized Google account is rejected immediately
+        void signOut(auth);
+        setUser((prev) => (prev?.role === 'super_admin' ? null : prev));
+      } else {
+        setUser((prev) => (prev?.role === 'super_admin' ? null : prev));
+      }
+      setAuthReady(true);
+    });
+    return () => unsub();
+  }, [runAdminHydrateAndSync]);
+
+  useEffect(() => {
     const onStorage = (e: StorageEvent) => {
-      if (e.key === STORAGE_KEYS.auth) setUser(readStorage(STORAGE_KEYS.auth, null));
-      if (e.key === STORAGE_KEYS.accounts)
-        setAccounts(readStorage(STORAGE_KEYS.accounts, INITIAL_ACCOUNTS));
+      if (e.key === STORAGE_KEYS.auth) {
+        const next = readStorage<AuthUser | null>(STORAGE_KEYS.auth, null);
+        if (next?.role === 'super_admin' && !isCurrentUserAdmin()) return;
+        setUser(next);
+      }
+      if (e.key === STORAGE_KEYS.accounts) {
+        setAccounts(
+          ensureCustomerCardFields(
+            readStorage<AccountRecord[]>(STORAGE_KEYS.accounts, INITIAL_ACCOUNTS).filter(
+              (a) => a.role !== 'super_admin'
+            )
+          )
+        );
+      }
       if (e.key === STORAGE_KEYS.products)
         setProducts(ensureProductExpiryDates(readStorage(STORAGE_KEYS.products, [])));
       if (e.key === STORAGE_KEYS.categories)
@@ -410,6 +613,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         readByAdmin: false,
       };
       setCashLogs((prev) => [entry, ...prev]);
+      if (isCurrentUserAdmin()) {
+        safeFire(saveCashLogDoc(entry));
+      }
       return entry;
     },
     [user?.name, user?.username]
@@ -459,9 +665,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       const active = getActiveSession();
       const sessionId = active?.id ?? `pre-${user?.username ?? 'cashier'}`;
       if (active) {
-        setCashSessions((prev) =>
-          prev.map((s) => (s.id === active.id ? { ...s, drawerOpen: action === 'open' } : s))
-        );
+        const updated: CashSession = { ...active, drawerOpen: action === 'open' };
+        setCashSessions((prev) => prev.map((s) => (s.id === active.id ? updated : s)));
+        if (isCurrentUserAdmin()) {
+          safeFire(saveCashSessionDoc(updated));
+        }
       }
       appendCashLog(action === 'open' ? 'drawer_open' : 'drawer_close', sessionId, { note });
     },
@@ -483,6 +691,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         openedAt: new Date().toISOString(),
       };
       setCashSessions((prev) => [next, ...prev]);
+      if (isCurrentUserAdmin()) {
+        safeFire(saveCashSessionDoc(next));
+      }
       appendCashLog('counter_open', next.id, {
         amount: safeFloat,
         note: 'ফ্লোট ক্যাশ দিয়ে কাউন্টার ওপেন করা হয়েছে',
@@ -516,22 +727,20 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       }
 
       const closedAt = new Date().toISOString();
-      setCashSessions((prev) =>
-        prev.map((s) =>
-          s.id === active.id
-            ? {
-                ...s,
-                status: 'closed',
-                drawerOpen: false,
-                closedAt,
-                expectedCash: stats.expectedCash,
-                countedCash: safeCounted,
-                totalSales: stats.totalSales,
-                cashSales: stats.cashSales,
-              }
-            : s
-        )
-      );
+      const updatedSession: CashSession = {
+        ...active,
+        status: 'closed',
+        drawerOpen: false,
+        closedAt,
+        expectedCash: stats.expectedCash,
+        countedCash: safeCounted,
+        totalSales: stats.totalSales,
+        cashSales: stats.cashSales,
+      };
+      setCashSessions((prev) => prev.map((s) => (s.id === active.id ? updatedSession : s)));
+      if (isCurrentUserAdmin()) {
+        safeFire(saveCashSessionDoc(updatedSession));
+      }
       if (active.drawerOpen) {
         appendCashLog('drawer_close', active.id, {
           note: 'কাউন্টার ক্লোজের সময় ড্রয়ার বন্ধ করা হয়েছে',
@@ -550,14 +759,20 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   );
 
   const markAllCashLogsRead = useCallback(() => {
+    const current = cashLogsRef.current;
     setCashLogs((prev) => prev.map((l) => (l.readByAdmin ? l : { ...l, readByAdmin: true })));
+    if (isCurrentUserAdmin()) {
+      safeFire(markAllCashLogsReadBatch(current));
+    }
   }, []);
 
+  // Cashiers & customers continue using username/phone + password; Super Admin uses Google only
   const login = useCallback(
     (identifier: string, password: string): AuthUser | null => {
       const cleanId = identifier.trim().toLowerCase();
       const normPhone = normalizePhone(identifier);
       const matched = accounts.find((a) => {
+        if (a.role === 'super_admin') return false;
         if (a.password !== password) return false;
         if (a.username.toLowerCase() === cleanId) return true;
         if (normPhone && normPhone.length >= 6 && normalizePhone(a.phone) === normPhone) {
@@ -566,6 +781,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         return false;
       });
       if (!matched) return null;
+      if (auth.currentUser) {
+        void signOut(auth);
+      }
       const authUser: AuthUser = {
         username: matched.username,
         name: matched.name,
@@ -577,8 +795,57 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     [accounts]
   );
 
+  const loginWithGoogle = useCallback(async (): Promise<{
+    ok: boolean;
+    error?: string;
+    user?: AuthUser;
+  }> => {
+    try {
+      const result = await signInWithPopup(auth, googleProvider);
+      const fbUser = result.user;
+      const email = (fbUser.email ?? '').toLowerCase();
+      if (!fbUser.emailVerified || email !== SUPER_ADMIN_EMAIL) {
+        await signOut(auth);
+        return {
+          ok: false,
+          error: `শুধুমাত্র ${SUPER_ADMIN_EMAIL} দিয়ে সুপার এডমিন লগইন করা যাবে`,
+        };
+      }
+      const adminAuthUser: AuthUser = {
+        username: 'admin',
+        name: fbUser.displayName?.trim() || 'এডমিন',
+        role: 'super_admin',
+      };
+      setUser(adminAuthUser);
+      await saveAdminRecord(fbUser.uid, adminAuthUser.name);
+      await runAdminHydrateAndSync();
+      return { ok: true, user: adminAuthUser };
+    } catch (error) {
+      const code =
+        typeof error === 'object' && error !== null && 'code' in error
+          ? String((error as { code?: unknown }).code)
+          : '';
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        return { ok: false, error: 'লগইন বাতিল করা হয়েছে' };
+      }
+      if (code === 'auth/unauthorized-domain') {
+        return {
+          ok: false,
+          error: 'এই ডোমেইনটি Firebase Auth-এ অনুমোদিত নয়',
+        };
+      }
+      return {
+        ok: false,
+        error: 'গুগল লগইন সম্পন্ন হয়নি। আবার চেষ্টা করুন',
+      };
+    }
+  }, [runAdminHydrateAndSync]);
+
   const logout = useCallback(() => {
     setUser(null);
+    if (auth.currentUser) {
+      void signOut(auth);
+    }
   }, []);
 
   const addAccount = useCallback(
@@ -588,7 +855,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       const normPhone = normalizePhone(cleanPhone);
       if (!uname) return { ok: false, error: 'ইউজারনেম দিন' };
       if (!/^[a-z0-9._-]+$/.test(uname)) {
-        return { ok: false, error: 'ইউজারনেমে শুধু ইংরেজি ছোট হাতের অক্ষর, সংখ্যা, ডট বা আন্ডারস্কোর ব্যবহার করুন' };
+        return {
+          ok: false,
+          error: 'ইউজারনেমে শুধু ইংরেজি ছোট হাতের অক্ষর, সংখ্যা, ডট বা আন্ডারস্কোর ব্যবহার করুন',
+        };
+      }
+      if (input.role === 'super_admin') {
+        return { ok: false, error: 'সুপার এডমিন অ্যাকাউন্ট শুধুমাত্র গুগল লগইনের জন্য সংরক্ষিত' };
       }
       if (input.role === 'customer' && RESERVED_USERNAMES.has(uname)) {
         return { ok: false, error: 'এই ইউজারনেম ব্যবহার করা যাবে না, অন্য একটি দিন' };
@@ -611,23 +884,24 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           ? generateMemberNumber(`${uname}-${Math.random()}`)
           : candidate;
       }
-      setAccounts((prev) => [
-        {
-          ...input,
-          username: uname,
-          name: input.name.trim() || uname,
-          phone: cleanPhone,
-          whatsapp: input.whatsapp?.trim() || undefined,
-          email: input.email?.trim() || undefined,
-          location: input.location?.trim() || undefined,
-          points: Math.max(0, Math.floor(input.points || 0)),
-          memberNumber: input.role === 'customer' ? memberNumber : input.memberNumber,
-          validThru:
-            input.role === 'customer' ? input.validThru || computeValidThru(2) : input.validThru,
-          changeHistory: input.changeHistory ?? [],
-        },
-        ...prev,
-      ]);
+      const nextRecord: AccountRecord = {
+        ...input,
+        username: uname,
+        name: input.name.trim() || uname,
+        phone: cleanPhone,
+        whatsapp: input.whatsapp?.trim() || undefined,
+        email: input.email?.trim() || undefined,
+        location: input.location?.trim() || undefined,
+        points: Math.max(0, Math.floor(input.points || 0)),
+        memberNumber: input.role === 'customer' ? memberNumber : input.memberNumber,
+        validThru:
+          input.role === 'customer' ? input.validThru || computeValidThru(2) : input.validThru,
+        changeHistory: input.changeHistory ?? [],
+      };
+      setAccounts((prev) => [nextRecord, ...prev]);
+      if (isCurrentUserAdmin()) {
+        safeFire(saveAccountDoc(nextRecord));
+      }
       return { ok: true };
     },
     [accounts]
@@ -699,41 +973,54 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         if (patch.location !== undefined) pushChange('location', target.location, patch.location);
       }
 
-      setAccounts((prev) =>
-        prev.map((a) => {
-          if (a.username.toLowerCase() !== originalUsername.toLowerCase()) return a;
-          const nextName = (patch.name ?? a.name).trim() || nextUname;
-          const mergedHistory =
-            newHistoryEntries.length > 0
-              ? [...newHistoryEntries, ...(a.changeHistory ?? [])].slice(0, 50)
-              : a.changeHistory ?? [];
-          return {
-            ...a,
-            ...patch,
-            username: nextUname,
-            name: nextName,
-            phone: patch.phone !== undefined ? nextPhone : a.phone,
-            whatsapp:
-              patch.whatsapp !== undefined ? patch.whatsapp?.trim() || undefined : a.whatsapp,
-            email: patch.email !== undefined ? patch.email?.trim() || undefined : a.email,
-            location:
-              patch.location !== undefined ? patch.location?.trim() || undefined : a.location,
-            points:
-              patch.points !== undefined
-                ? Math.max(0, Math.floor(patch.points))
-                : a.points,
-            memberNumber:
-              a.role === 'customer'
-                ? patch.memberNumber || a.memberNumber || generateMemberNumber(nextUname)
-                : a.memberNumber,
-            validThru:
-              a.role === 'customer'
-                ? patch.validThru || a.validThru || computeValidThru(2)
-                : a.validThru,
-            changeHistory: mergedHistory,
-          };
-        })
-      );
+      let updatedRecord: AccountRecord | null = null;
+      if (target) {
+        const nextName = (patch.name ?? target.name).trim() || nextUname;
+        const mergedHistory =
+          newHistoryEntries.length > 0
+            ? [...newHistoryEntries, ...(target.changeHistory ?? [])].slice(0, 50)
+            : target.changeHistory ?? [];
+        updatedRecord = {
+          ...target,
+          ...patch,
+          username: nextUname,
+          name: nextName,
+          phone: patch.phone !== undefined ? nextPhone : target.phone,
+          whatsapp:
+            patch.whatsapp !== undefined ? patch.whatsapp?.trim() || undefined : target.whatsapp,
+          email: patch.email !== undefined ? patch.email?.trim() || undefined : target.email,
+          location:
+            patch.location !== undefined ? patch.location?.trim() || undefined : target.location,
+          points:
+            patch.points !== undefined
+              ? Math.max(0, Math.floor(patch.points))
+              : target.points,
+          memberNumber:
+            target.role === 'customer'
+              ? patch.memberNumber || target.memberNumber || generateMemberNumber(nextUname)
+              : target.memberNumber,
+          validThru:
+            target.role === 'customer'
+              ? patch.validThru || target.validThru || computeValidThru(2)
+              : target.validThru,
+          changeHistory: mergedHistory,
+        };
+      }
+
+      if (updatedRecord) {
+        const finalRec = updatedRecord;
+        setAccounts((prev) =>
+          prev.map((a) =>
+            a.username.toLowerCase() === originalUsername.toLowerCase() ? finalRec : a
+          )
+        );
+        if (isCurrentUserAdmin()) {
+          if (originalUsername.toLowerCase() !== nextUname) {
+            safeFire(deleteAccountDoc(originalUsername));
+          }
+          safeFire(saveAccountDoc(finalRec));
+        }
+      }
 
       if (user && user.username.toLowerCase() === originalUsername.toLowerCase()) {
         const nextName = (patch.name ?? user.name).trim() || nextUname;
@@ -748,58 +1035,89 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   );
 
   const deleteAccount = useCallback((username: string) => {
+    const clean = username.trim().toLowerCase();
     setAccounts((prev) =>
-      prev.filter(
-        (a) => !(a.username.toLowerCase() === username.toLowerCase() && a.role !== 'super_admin')
-      )
+      prev.filter((a) => !(a.username.toLowerCase() === clean && a.role !== 'super_admin'))
     );
+    if (isCurrentUserAdmin()) {
+      safeFire(deleteAccountDoc(clean));
+    }
   }, []);
 
   const addCategory = useCallback(
     (rawName: string): boolean => {
       const name = rawName.trim();
       if (!name || categories.includes(name)) return false;
-      setCategories((prev) => [...prev, name]);
+      const next = [...categories, name];
+      setCategories(next);
+      syncStoreConfigNow(next, undefined);
       return true;
     },
-    [categories]
+    [categories, syncStoreConfigNow]
   );
 
-  const deleteCategory = useCallback((name: string) => {
-    setCategories((prev) => prev.filter((c) => c !== name));
-  }, []);
+  const deleteCategory = useCallback(
+    (name: string) => {
+      const next = categoriesRef.current.filter((c) => c !== name);
+      setCategories(next);
+      syncStoreConfigNow(next, undefined);
+    },
+    [syncStoreConfigNow]
+  );
 
-  const addProduct = useCallback((input: Omit<Product, 'id' | 'createdAt'>) => {
-    const next: Product = {
-      ...input,
-      id: createId('prd'),
-      createdAt: new Date().toISOString(),
-    };
-    setProducts((prev) => [next, ...prev]);
-    if (input.category.trim()) {
-      setCategories((prev) =>
-        prev.includes(input.category.trim()) ? prev : [...prev, input.category.trim()]
-      );
-    }
-  }, []);
+  const addProduct = useCallback(
+    (input: Omit<Product, 'id' | 'createdAt'>) => {
+      const nextProduct: Product = {
+        ...input,
+        id: createId('prd'),
+        createdAt: new Date().toISOString(),
+      };
+      const nextProducts = [nextProduct, ...productsRef.current];
+      setProducts(nextProducts);
+      const trimmedCat = input.category.trim();
+      if (trimmedCat && !categoriesRef.current.includes(trimmedCat)) {
+        const nextCats = [...categoriesRef.current, trimmedCat];
+        setCategories(nextCats);
+        categoriesRef.current = nextCats;
+      }
+      scheduleCatalogSync(nextProducts);
+    },
+    [scheduleCatalogSync]
+  );
 
-  const updateProduct = useCallback((id: string, input: Omit<Product, 'id' | 'createdAt'>) => {
-    setProducts((prev) => prev.map((p) => (p.id === id ? { ...p, ...input } : p)));
-    if (input.category.trim()) {
-      setCategories((prev) =>
-        prev.includes(input.category.trim()) ? prev : [...prev, input.category.trim()]
-      );
-    }
-  }, []);
+  const updateProduct = useCallback(
+    (id: string, input: Omit<Product, 'id' | 'createdAt'>) => {
+      const nextProducts = productsRef.current.map((p) => (p.id === id ? { ...p, ...input } : p));
+      setProducts(nextProducts);
+      const trimmedCat = input.category.trim();
+      if (trimmedCat && !categoriesRef.current.includes(trimmedCat)) {
+        const nextCats = [...categoriesRef.current, trimmedCat];
+        setCategories(nextCats);
+        categoriesRef.current = nextCats;
+      }
+      scheduleCatalogSync(nextProducts);
+    },
+    [scheduleCatalogSync]
+  );
 
-  const adjustStock = useCallback((id: string, nextStock: number) => {
-    const safe = Math.max(0, Math.floor(nextStock));
-    setProducts((prev) => prev.map((p) => (p.id === id ? { ...p, stock: safe } : p)));
-  }, []);
+  const adjustStock = useCallback(
+    (id: string, nextStock: number) => {
+      const safe = Math.max(0, Math.floor(nextStock));
+      const nextProducts = productsRef.current.map((p) => (p.id === id ? { ...p, stock: safe } : p));
+      setProducts(nextProducts);
+      scheduleCatalogSync(nextProducts);
+    },
+    [scheduleCatalogSync]
+  );
 
-  const deleteProduct = useCallback((id: string) => {
-    setProducts((prev) => prev.filter((p) => p.id !== id));
-  }, []);
+  const deleteProduct = useCallback(
+    (id: string) => {
+      const nextProducts = productsRef.current.filter((p) => p.id !== id);
+      setProducts(nextProducts);
+      scheduleCatalogSync(nextProducts);
+    },
+    [scheduleCatalogSync]
+  );
 
   const addOffer = useCallback((input: Omit<Offer, 'id' | 'createdAt'>) => {
     const next: Offer = {
@@ -808,18 +1126,36 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       createdAt: new Date().toISOString(),
     };
     setOffers((prev) => [next, ...prev]);
+    if (isCurrentUserAdmin()) {
+      safeFire(saveOfferDoc(next));
+    }
   }, []);
 
   const updateOffer = useCallback((id: string, input: Omit<Offer, 'id' | 'createdAt'>) => {
-    setOffers((prev) => prev.map((o) => (o.id === id ? { ...o, ...input } : o)));
+    const existing = offersRef.current.find((o) => o.id === id);
+    if (!existing) return;
+    const updated: Offer = { ...existing, ...input };
+    setOffers((prev) => prev.map((o) => (o.id === id ? updated : o)));
+    if (isCurrentUserAdmin()) {
+      safeFire(saveOfferDoc(updated));
+    }
   }, []);
 
   const toggleOfferActive = useCallback((id: string) => {
-    setOffers((prev) => prev.map((o) => (o.id === id ? { ...o, active: !o.active } : o)));
+    const existing = offersRef.current.find((o) => o.id === id);
+    if (!existing) return;
+    const updated: Offer = { ...existing, active: !existing.active };
+    setOffers((prev) => prev.map((o) => (o.id === id ? updated : o)));
+    if (isCurrentUserAdmin()) {
+      safeFire(saveOfferDoc(updated));
+    }
   }, []);
 
   const deleteOffer = useCallback((id: string) => {
     setOffers((prev) => prev.filter((o) => o.id !== id));
+    if (isCurrentUserAdmin()) {
+      safeFire(deleteOfferDoc(id));
+    }
   }, []);
 
   const addSupplier = useCallback((input: Omit<Supplier, 'id' | 'createdAt'>) => {
@@ -829,14 +1165,26 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       createdAt: new Date().toISOString(),
     };
     setSuppliers((prev) => [next, ...prev]);
+    if (isCurrentUserAdmin()) {
+      safeFire(saveSupplierDoc(next));
+    }
   }, []);
 
   const updateSupplier = useCallback((id: string, input: Omit<Supplier, 'id' | 'createdAt'>) => {
-    setSuppliers((prev) => prev.map((s) => (s.id === id ? { ...s, ...input } : s)));
+    const existing = suppliersRef.current.find((s) => s.id === id);
+    if (!existing) return;
+    const updated: Supplier = { ...existing, ...input };
+    setSuppliers((prev) => prev.map((s) => (s.id === id ? updated : s)));
+    if (isCurrentUserAdmin()) {
+      safeFire(saveSupplierDoc(updated));
+    }
   }, []);
 
   const deleteSupplier = useCallback((id: string) => {
     setSuppliers((prev) => prev.filter((s) => s.id !== id));
+    if (isCurrentUserAdmin()) {
+      safeFire(deleteSupplierDoc(id));
+    }
   }, []);
 
   const createPosSale = useCallback(
@@ -904,25 +1252,33 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       };
 
       setSales((prev) => [sale, ...prev]);
-      setProducts((prev) =>
-        prev.map((prod) => {
-          const sold = input.items.find((i) => i.productId === prod.id);
-          return sold ? { ...prod, stock: Math.max(0, prod.stock - sold.quantity) } : prod;
-        })
-      );
+      const nextProducts = productsRef.current.map((prod) => {
+        const sold = input.items.find((i) => i.productId === prod.id);
+        return sold ? { ...prod, stock: Math.max(0, prod.stock - sold.quantity) } : prod;
+      });
+      setProducts(nextProducts);
+
+      if (isCurrentUserAdmin()) {
+        safeFire(saveSaleDoc(sale));
+        scheduleCatalogSync(nextProducts);
+      }
+
       if (member) {
+        const updatedMember: AccountRecord = {
+          ...member,
+          points: Math.max(0, member.points - pointsRedeemed + pointsEarned),
+        };
         setAccounts((prev) =>
-          prev.map((a) =>
-            a.username === member.username
-              ? { ...a, points: Math.max(0, a.points - pointsRedeemed + pointsEarned) }
-              : a
-          )
+          prev.map((a) => (a.username === member.username ? updatedMember : a))
         );
+        if (isCurrentUserAdmin()) {
+          safeFire(saveAccountDoc(updatedMember));
+        }
       }
 
       return sale;
     },
-    [accounts, sales.length, user?.name, user?.username]
+    [accounts, sales.length, scheduleCatalogSync, user?.name, user?.username]
   );
 
   const refundPosSale = useCallback(
@@ -930,38 +1286,45 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       const target = sales.find((s) => s.id === saleId);
       if (!target || target.refunded) return false;
 
-      setSales((prev) =>
-        prev.map((s) =>
-          s.id === saleId
-            ? {
-                ...s,
-                refunded: true,
-                refundedAt: new Date().toISOString(),
-                refundReason: reason?.trim() || undefined,
-              }
-            : s
-        )
-      );
-      setProducts((prev) =>
-        prev.map((prod) => {
-          const returned = target.items.find((i) => i.productId === prod.id);
-          return returned ? { ...prod, stock: prod.stock + returned.quantity } : prod;
-        })
-      );
+      const updatedSale: PosSale = {
+        ...target,
+        refunded: true,
+        refundedAt: new Date().toISOString(),
+        refundReason: reason?.trim() || undefined,
+      };
+      setSales((prev) => prev.map((s) => (s.id === saleId ? updatedSale : s)));
+
+      const nextProducts = productsRef.current.map((prod) => {
+        const returned = target.items.find((i) => i.productId === prod.id);
+        return returned ? { ...prod, stock: prod.stock + returned.quantity } : prod;
+      });
+      setProducts(nextProducts);
+
+      if (isCurrentUserAdmin()) {
+        safeFire(saveSaleDoc(updatedSale));
+        scheduleCatalogSync(nextProducts);
+      }
+
       if (target.memberUsername) {
-        const earned = target.pointsEarned ?? 0;
-        const redeemed = target.pointsRedeemed ?? 0;
-        setAccounts((prev) =>
-          prev.map((a) =>
-            a.username === target.memberUsername
-              ? { ...a, points: Math.max(0, a.points - earned + redeemed) }
-              : a
-          )
-        );
+        const member = accountsRef.current.find((a) => a.username === target.memberUsername);
+        if (member) {
+          const earned = target.pointsEarned ?? 0;
+          const redeemed = target.pointsRedeemed ?? 0;
+          const updatedMember: AccountRecord = {
+            ...member,
+            points: Math.max(0, member.points - earned + redeemed),
+          };
+          setAccounts((prev) =>
+            prev.map((a) => (a.username === member.username ? updatedMember : a))
+          );
+          if (isCurrentUserAdmin()) {
+            safeFire(saveAccountDoc(updatedMember));
+          }
+        }
       }
       return true;
     },
-    [sales]
+    [sales, scheduleCatalogSync]
   );
 
   const getTodayShift = useCallback((): StoreShift | null => {
@@ -1038,6 +1401,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         note: note?.trim() || undefined,
       };
       setStoreShifts((prev) => [shift, ...prev]);
+      if (isCurrentUserAdmin()) {
+        safeFire(saveStoreShiftDoc(shift));
+      }
       return { ok: true, shift };
     },
     [storeShifts, user]
@@ -1069,6 +1435,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         note: note?.trim() || existing.note,
       };
       setStoreShifts((prev) => prev.map((s) => (s.id === existing.id ? updated : s)));
+      if (isCurrentUserAdmin()) {
+        safeFire(saveStoreShiftDoc(updated));
+      }
       return { ok: true, shift: updated };
     },
     [getShiftSummary, storeShifts, user]
@@ -1081,6 +1450,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       visitedAt: new Date().toISOString(),
     };
     setVisitorLogs((prev) => [next, ...prev].slice(0, 300));
+    // Public Firestore rule is append-only create; only push finalized records (not pending)
+    if (next.locationStatus !== 'pending') {
+      safeFire(createPublicVisitorLog(next));
+    }
     return next;
   }, []);
 
@@ -1090,23 +1463,32 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const clearVisitorLogs = useCallback(() => {
     setVisitorLogs([]);
+    if (isCurrentUserAdmin()) {
+      safeFire(clearAllVisitorLogsDocs());
+    }
   }, []);
 
-  const updateDeliveryZone = useCallback((next: DeliveryZoneConfig) => {
-    const cleaned: DeliveryZoneConfig = {
-      areaLabel: next.areaLabel.trim() || 'ঢাকা',
-      centerLat: Number.isFinite(next.centerLat) ? next.centerLat : DEFAULT_DELIVERY_ZONE.centerLat,
-      centerLng: Number.isFinite(next.centerLng) ? next.centerLng : DEFAULT_DELIVERY_ZONE.centerLng,
-      radiusKm: Math.max(0.5, Math.min(500, Number.isFinite(next.radiusKm) ? next.radiusKm : 15)),
-    };
-    setDeliveryZone(cleaned);
-  }, []);
+  const updateDeliveryZone = useCallback(
+    (next: DeliveryZoneConfig) => {
+      const cleaned: DeliveryZoneConfig = {
+        areaLabel: next.areaLabel.trim() || 'ঢাকা',
+        centerLat: Number.isFinite(next.centerLat) ? next.centerLat : DEFAULT_DELIVERY_ZONE.centerLat,
+        centerLng: Number.isFinite(next.centerLng) ? next.centerLng : DEFAULT_DELIVERY_ZONE.centerLng,
+        radiusKm: Math.max(0.5, Math.min(500, Number.isFinite(next.radiusKm) ? next.radiusKm : 15)),
+      };
+      setDeliveryZone(cleaned);
+      syncStoreConfigNow(undefined, cleaned);
+    },
+    [syncStoreConfigNow]
+  );
 
   return (
     <StoreContext.Provider
       value={{
         user,
+        authReady,
         login,
+        loginWithGoogle,
         logout,
         accounts,
         addAccount,
