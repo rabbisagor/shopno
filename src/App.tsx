@@ -5,6 +5,7 @@ import { LoginPage } from './pages/LoginPage';
 import { AdminDashboardPage } from './pages/AdminDashboardPage';
 import { SalesReportPage } from './pages/SalesReportPage';
 import { PosPage } from './pages/PosPage';
+import { SalesHistoryPage } from './pages/SalesHistoryPage';
 import { StockPage } from './pages/StockPage';
 import { CustomersPage } from './pages/CustomersPage';
 import { CashiersPage } from './pages/CashiersPage';
@@ -27,6 +28,7 @@ export default function App() {
           <Route path="/sales-report" element={<SalesReportPage />} />
           <Route path="/shifts" element={<ShiftsPage />} />
           <Route path="/pos" element={<PosPage />} />
+          <Route path="/sales-history" element={<SalesHistoryPage />} />
           <Route path="/stock" element={<StockPage />} />
           <Route path="/customers" element={<CustomersPage />} />
           <Route path="/cashiers" element={<CashiersPage />} />

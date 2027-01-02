@@ -103,6 +103,7 @@ export const RESERVED_USERNAMES = new Set([
   'offers',
   'suppliers',
   'cash-logs',
+  'sales-history',
   'shifts',
   'visitors',
   'api',

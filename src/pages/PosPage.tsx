@@ -5,7 +5,6 @@ import {
   Minus,
   Plus,
   Receipt,
-  RotateCcw,
   ScanBarcode,
   Search,
   Trash2,
@@ -14,12 +13,7 @@ import {
 } from 'lucide-react';
 import { normalizePhone, POINTS_PER_TAKA_REDEEM, useStore } from '../context/StoreContext';
 import type { DiscountType, PaymentMethod, PosSale, Product } from '../types';
-import {
-  formatBnDateTime,
-  formatTaka,
-  getPaymentMethodLabel,
-  toBnNumber,
-} from '../utils/bn';
+import { formatTaka, toBnNumber } from '../utils/bn';
 import { BrandLogo } from '../components/BrandLogo';
 import { AdminDrawerTrigger } from '../components/AdminHeaderMenu';
 import { ReceiptModal } from '../components/ReceiptModal';
@@ -31,23 +25,18 @@ interface BillLine {
   quantity: number;
 }
 
-type PosTab = 'billing' | 'history';
-
 export function PosPage() {
   const {
     user,
     accounts,
     products,
-    sales,
     createPosSale,
-    refundPosSale,
     getActiveSession,
     logout,
   } = useStore();
   const navigate = useNavigate();
   const barcodeRef = useRef<HTMLInputElement | null>(null);
 
-  const [tab, setTab] = useState<PosTab>('billing');
   const [scanValue, setScanValue] = useState('');
   const [scanMessage, setScanMessage] = useState<{ type: 'ok' | 'err'; text: string } | null>(
     null
@@ -64,25 +53,16 @@ export function PosPage() {
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash');
   const [billError, setBillError] = useState('');
   const [receiptSale, setReceiptSale] = useState<PosSale | null>(null);
-  const [refundTarget, setRefundTarget] = useState<PosSale | null>(null);
-  const [refundReason, setRefundReason] = useState('');
   const [closeCounterOpen, setCloseCounterOpen] = useState(false);
 
   const activeSession = getActiveSession();
   const needsCounterOpen = user?.role === 'cashier' && !activeSession;
 
   useEffect(() => {
-    if (
-      tab === 'billing' &&
-      !receiptSale &&
-      !refundTarget &&
-      !needsCounterOpen &&
-      !closeCounterOpen &&
-      !addMemberOpen
-    ) {
+    if (!receiptSale && !needsCounterOpen && !closeCounterOpen && !addMemberOpen) {
       barcodeRef.current?.focus();
     }
-  }, [tab, receiptSale, refundTarget, needsCounterOpen, closeCounterOpen, addMemberOpen]);
+  }, [receiptSale, needsCounterOpen, closeCounterOpen, addMemberOpen]);
 
   const customerMembers = useMemo(
     () => accounts.filter((a) => a.role === 'customer'),
@@ -260,9 +240,9 @@ export function PosPage() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-neutral-50 text-neutral-900 pt-[108px] sm:pt-16">
-      <header className="fixed top-0 inset-x-0 z-30 bg-white border-b border-neutral-200">
-        <div className="max-w-6xl mx-auto h-14 sm:h-16 px-4 sm:px-6 flex items-center justify-between gap-3">
+    <div className="min-h-screen flex flex-col bg-neutral-50 text-neutral-900 pt-16">
+      <header className="fixed top-0 inset-x-0 z-30 h-16 bg-white border-b border-neutral-200">
+        <div className="max-w-6xl mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <Link to={user.role === 'super_admin' ? '/dashboard' : '/pos'} className="shrink-0">
               <BrandLogo size="sm" />
@@ -270,85 +250,24 @@ export function PosPage() {
             <h1 className="text-base sm:text-lg font-bold text-neutral-900 truncate">POS</h1>
           </div>
 
-          <div className="hidden sm:flex items-center gap-1 p-1 bg-neutral-100 rounded-lg">
-            <button
-              type="button"
-              onClick={() => setTab('billing')}
-              className={`px-3.5 py-1.5 text-sm rounded-md whitespace-nowrap cursor-pointer ${
-                tab === 'billing'
-                  ? 'bg-white text-neutral-900 font-semibold shadow-sm'
-                  : 'text-neutral-600 hover:text-neutral-900'
-              }`}
-            >
-              বিলিং
-            </button>
-            <button
-              type="button"
-              onClick={() => setTab('history')}
-              className={`px-3.5 py-1.5 text-sm rounded-md whitespace-nowrap cursor-pointer ${
-                tab === 'history'
-                  ? 'bg-white text-neutral-900 font-semibold shadow-sm'
-                  : 'text-neutral-600 hover:text-neutral-900'
-              }`}
-            >
-              বিক্রয় তালিকা ({toBnNumber(sales.length)})
-            </button>
-          </div>
-
-          <AdminDrawerTrigger />
-        </div>
-
-        {/* Dedicated mobile tab bar */}
-        <div className="sm:hidden border-t border-neutral-100 px-4 py-2 bg-white">
-          <div className="grid grid-cols-2 gap-1 p-1 bg-neutral-100 rounded-lg">
-            <button
-              type="button"
-              onClick={() => setTab('billing')}
-              className={`py-1.5 text-xs rounded-md cursor-pointer ${
-                tab === 'billing'
-                  ? 'bg-white text-neutral-900 font-semibold shadow-sm'
-                  : 'text-neutral-600'
-              }`}
-            >
-              বিলিং
-            </button>
-            <button
-              type="button"
-              onClick={() => setTab('history')}
-              className={`py-1.5 text-xs rounded-md cursor-pointer ${
-                tab === 'history'
-                  ? 'bg-white text-neutral-900 font-semibold shadow-sm'
-                  : 'text-neutral-600'
-              }`}
-            >
-              বিক্রয় তালিকা ({toBnNumber(sales.length)})
-            </button>
+          <div className="flex items-center gap-2.5 shrink-0">
+            {user.role === 'cashier' && activeSession && (
+              <button
+                type="button"
+                onClick={() => setCloseCounterOpen(true)}
+                className="inline-flex items-center gap-1.5 h-10 px-3 sm:px-3.5 rounded-lg bg-neutral-900 hover:bg-neutral-800 text-white text-xs sm:text-sm font-semibold whitespace-nowrap cursor-pointer transition-colors"
+              >
+                <Lock className="w-3.5 h-3.5" />
+                <span>কাউন্টার ক্লোজ</span>
+              </button>
+            )}
+            <AdminDrawerTrigger />
           </div>
         </div>
       </header>
 
-      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-5 sm:py-6 space-y-4">
-        {user.role === 'cashier' && activeSession && (
-          <div className="bg-white border border-neutral-200 rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
-            <div className="text-neutral-700 tabular-nums">
-              ফ্লোট ক্যাশ:{' '}
-              <span className="font-bold text-neutral-900">
-                {formatTaka(activeSession.floatCash)}
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setCloseCounterOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-neutral-900 hover:bg-neutral-800 text-white text-xs font-medium cursor-pointer"
-            >
-              <Lock className="w-3.5 h-3.5" />
-              <span>কাউন্টার ক্লোজ</span>
-            </button>
-          </div>
-        )}
-
-        {tab === 'billing' ? (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-5 sm:py-6">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
             {/* Left: Scan box + Bill list */}
             <div className="lg:col-span-7 space-y-4">
               <div className="bg-white border border-neutral-200 rounded-xl p-4 space-y-3">
@@ -704,130 +623,8 @@ export function PosPage() {
                 বিল সম্পন্ন করুন
               </button>
             </div>
-          </div>
-        ) : (
-          <div className="bg-white border border-neutral-200 rounded-xl overflow-hidden">
-            {sales.length === 0 ? (
-              <div className="p-12 text-center text-sm text-neutral-500">
-                এখনো কোনো বিক্রয় রেকর্ড নেই
-              </div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead className="bg-neutral-50 border-b border-neutral-200 text-neutral-600">
-                    <tr>
-                      <th className="text-left font-medium px-4 py-3">ইনভয়েস</th>
-                      <th className="text-left font-medium px-4 py-3">সময়</th>
-                      <th className="text-left font-medium px-4 py-3">পেমেন্ট</th>
-                      <th className="text-right font-medium px-4 py-3">মূল্য</th>
-                      <th className="text-right font-medium px-4 py-3">অ্যাকশন</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-neutral-100">
-                    {sales.map((s) => (
-                      <tr key={s.id}>
-                        <td className="px-4 py-3 tabular-nums font-medium whitespace-nowrap">
-                          #{toBnNumber(s.invoiceNo)}
-                          {s.refunded && (
-                            <span className="ml-2 text-xs text-[#DC0015]">রিফান্ডকৃত</span>
-                          )}
-                        </td>
-                        <td className="px-4 py-3 text-xs text-neutral-600 whitespace-nowrap tabular-nums">
-                          {formatBnDateTime(s.createdAt)}
-                        </td>
-                        <td className="px-4 py-3 text-neutral-700 whitespace-nowrap">
-                          {getPaymentMethodLabel(s.paymentMethod)}
-                        </td>
-                        <td className="px-4 py-3 text-right font-semibold tabular-nums whitespace-nowrap">
-                          {formatTaka(s.total)}
-                        </td>
-                        <td className="px-4 py-3 text-right whitespace-nowrap">
-                          <div className="inline-flex items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => setReceiptSale(s)}
-                              className="px-2.5 py-1 text-xs rounded-md border border-neutral-300 hover:bg-neutral-50 cursor-pointer"
-                            >
-                              রশিদ
-                            </button>
-                            {!s.refunded && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setRefundTarget(s);
-                                  setRefundReason('');
-                                }}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs rounded-md border border-red-200 text-[#DC0015] hover:bg-red-50 cursor-pointer"
-                              >
-                                <RotateCcw className="w-3 h-3" />
-                                <span>রিফান্ড</span>
-                              </button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-        )}
-      </main>
-
-      {refundTarget && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
-          onClick={() => setRefundTarget(null)}
-        >
-          <div
-            className="w-full max-w-sm bg-white rounded-xl border border-neutral-200 p-5 space-y-4"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold text-neutral-900">রিফান্ড নিশ্চিত করুন</h3>
-              <button
-                type="button"
-                onClick={() => setRefundTarget(null)}
-                className="p-1 text-neutral-500 hover:text-neutral-900 cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <div className="text-sm text-neutral-700 tabular-nums">
-              ইনভয়েস #{toBnNumber(refundTarget.invoiceNo)} ·{' '}
-              <span className="font-bold text-[#DC0015]">{formatTaka(refundTarget.total)}</span>
-            </div>
-            <input
-              type="text"
-              value={refundReason}
-              onChange={(e) => setRefundReason(e.target.value)}
-              placeholder="কারণ (ঐচ্ছিক)"
-              className="w-full px-3 py-2 text-sm rounded-lg border border-neutral-300 focus:outline-none focus:border-[#DC0015]"
-            />
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  refundPosSale(refundTarget.id, refundReason);
-                  setRefundTarget(null);
-                  setRefundReason('');
-                }}
-                className="flex-1 py-2.5 rounded-lg bg-[#DC0015] hover:bg-[#B80012] text-white text-sm font-semibold cursor-pointer"
-              >
-                রিফান্ড করুন
-              </button>
-              <button
-                type="button"
-                onClick={() => setRefundTarget(null)}
-                className="px-4 py-2.5 rounded-lg border border-neutral-300 text-sm text-neutral-700 hover:bg-neutral-50 cursor-pointer"
-              >
-                বাতিল
-              </button>
-            </div>
-          </div>
         </div>
-      )}
+      </main>
 
       <ReceiptModal sale={receiptSale} onClose={() => setReceiptSale(null)} />
       <AddMemberModal
